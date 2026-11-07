@@ -1,27 +1,19 @@
 package catalog_test
 
 import (
-	"os"
 	"testing"
 
+	"github.com/eduardoaugustolb/versum/api/integration/testdb"
 	catalogpostgres "github.com/eduardoaugustolb/versum/api/internal/catalog/adapters/postgres"
 	"github.com/eduardoaugustolb/versum/api/internal/catalog/application/commands"
 	"github.com/eduardoaugustolb/versum/api/internal/catalog/domain"
 	"github.com/eduardoaugustolb/versum/api/internal/database/postgres"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestCatalogPublicationCommitsContentAndVersionTogether(t *testing.T) {
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		t.Skip("DATABASE_URL not set")
-	}
 	ctx := t.Context()
-	pool, err := pgxpool.New(ctx, url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
+	pool := testdb.New(t)
+
 	if _, err := pool.Exec(ctx, "TRUNCATE books, verses, catalog_version CASCADE"); err != nil {
 		t.Fatal(err)
 	}

@@ -2,10 +2,10 @@ package identityaccess_test
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 
+	"github.com/eduardoaugustolb/versum/api/integration/testdb"
 	dbexec "github.com/eduardoaugustolb/versum/api/internal/database"
 	"github.com/eduardoaugustolb/versum/api/internal/database/postgres"
 	identityaccesspg "github.com/eduardoaugustolb/versum/api/internal/identityaccess/adapters/postgres"
@@ -16,18 +16,7 @@ import (
 
 func setupPostgresDBExecutor(ctx context.Context, t *testing.T) (dbexec.Executor, *pgxpool.Pool, error) {
 	t.Helper()
-	databaseURL := os.Getenv("DATABASE_URL")
-	if databaseURL == "" {
-		t.Skip("DATABASE_URL not set")
-	}
-	pool, err := pgxpool.New(ctx, databaseURL)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if err := pool.Ping(ctx); err != nil {
-		return nil, nil, err
-	}
+	pool := testdb.New(t)
 
 	dbExec := postgres.NewPgxExecutor(pool)
 	return dbExec, pool, nil

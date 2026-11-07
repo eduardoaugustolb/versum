@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/eduardoaugustolb/versum/api/integration/testdb"
 	dbexec "github.com/eduardoaugustolb/versum/api/internal/database"
 	adapterpostgres "github.com/eduardoaugustolb/versum/api/internal/database/postgres"
 	"github.com/eduardoaugustolb/versum/api/internal/id"
@@ -35,7 +35,7 @@ func TestConcurrentDeliveryClaimsLeaseRecoveryAndPayloadErasure(t *testing.T) {
 	ctx := t.Context()
 	publisher, db, _ := setupOutboxRepository(ctx, t)
 	delivery := outboxeventpg.NewEventDeliveryRepository(outboxeventpg.NewDAO(db), testPayloadProtector{}, id.UUIDGenerator{})
-	// Integration suites share tables and must run serially against a disposable DB.
+	// Every test owns an isolated schema.
 	if err := db.Exec(ctx, "DELETE FROM outbox_events"); err != nil {
 		t.Fatal(err)
 	}
@@ -122,19 +122,7 @@ func TestConcurrentDeliveryClaimsLeaseRecoveryAndPayloadErasure(t *testing.T) {
 
 func setupOutboxRepository(ctx context.Context, t *testing.T) (*outboxeventpg.OutboxRepository, dbexec.Executor, *pgxpool.Pool) {
 	t.Helper()
-	databaseURL := os.Getenv("DATABASE_URL")
-	if databaseURL == "" {
-		t.Skip("DATABASE_URL not set")
-	}
-
-	pool, err := pgxpool.New(ctx, databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	if err := pool.Ping(ctx); err != nil {
-		t.Fatal(err)
-	}
+	pool := testdb.New(t)
 
 	db := adapterpostgres.NewPgxExecutor(pool)
 	return outboxeventpg.NewOutboxRepository(outboxeventpg.NewDAO(db), testPayloadProtector{}), db, pool
