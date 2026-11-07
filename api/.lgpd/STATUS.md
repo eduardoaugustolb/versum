@@ -1,5 +1,7 @@
 # LGPD Audit Status
 
+> Atualização técnica de 2026-11-07: este documento preserva o diagnóstico de 01/10, inclusive a falha de teste daquela data. Consumo transacional, rotação/revogação de família e worker foram implementados depois. Pendências atuais e limites da validação estão no [roteiro de conclusão](../docs/auth-pending-work.md); esta atualização não constitui nova auditoria jurídica.
+
 **Projeto**: Versum API + Obsidian Vault
 **Cenário**: A — projeto novo, confirmado pelo solicitante
 **Início**: 2026-10-01

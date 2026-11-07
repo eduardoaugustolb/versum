@@ -1,5 +1,7 @@
 # Limitações conhecidas do fluxo de magic link
 
+> Retrato detalhado de pendências atualizado em 2026-11-07: [roteiro de conclusão](auth-pending-work.md). Os detalhes abaixo preservam a revisão de 22/10.
+
 Atualizado em 2026-10-22. Solicitação, persistência, publicação transacional, handler de entrega e worker PostgreSQL existem; integração HTTP do consumo ainda não está concluída. Não houve envio real validado no Gmail nem comprovação de prontidão para produção. O roteiro de implementação está em [feat-auth-implementation.md](../.lgpd/feat-auth-implementation.md).
 
 ## Entrega e consumo ainda incompletos

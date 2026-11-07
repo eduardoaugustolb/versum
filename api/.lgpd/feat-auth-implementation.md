@@ -1,5 +1,7 @@
 # Implementação necessária na feat/auth
 
+> Atualização de 2026-11-07: este checklist preserva o planejamento de outubro e contém caixas anteriores às implementações de consumo, sessões e worker. Para estado conferido no código, pendências e critérios de conclusão, use o [roteiro atualizado](../docs/auth-pending-work.md). Não interpretar caixas antigas como ausência atual de código.
+
 Data: 2026-10-01. Plano de execução, não implementação realizada. Branch conferida: `feat/auth`. Cobre autenticação e seu ciclo de privacidade; progresso, push, analytics e clientes têm planos próprios. Checklist corresponde aos requisitos do projeto; mecanismos técnicos escolhidos não são exigências literais universais da LGPD.
 
 ## 1. Fechar o contrato de acesso

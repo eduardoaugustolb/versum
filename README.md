@@ -11,14 +11,15 @@ perfil social.
 
 ## Estado do projeto
 
-O repositório está em pré-alpha. A arquitetura e o produto foram definidos; a
-implementação começou pelo corpus bíblico canônico e pelas ferramentas de
-qualidade do repositório. A API do servidor ainda não existe.
+O repositório está em pré-alpha. A API Go já implementa catálogo bíblico,
+solicitação de magic link e entrega por outbox. Os casos de uso de consumo e
+sessões existem, mas sua integração HTTP e os controles completos de privacidade
+ainda estão em desenvolvimento. Consulte as [pendências detalhadas da API](api/docs/auth-pending-work.md).
 
 ## Estrutura
 
 ```text
-api/             módulo Go do servidor (ainda vazio)
+api/             API Go, catálogo, autenticação e worker de outbox
 bible/           corpus bíblico canônico versionado e sua ferramenta de geração
 tools/vaultlint  verificador de metadados e links do vault Obsidian
 web/             leitor online em Next.js (planejado)

@@ -14,6 +14,8 @@ related: ["[[Docs/Architecture/Privacidade e Consentimento]]", "[[Docs/Architect
 
 # Privacidade e Consentimento (LGPD)
 
+> Atualização técnica em 2026-11-07: as caixas de estado abaixo preservam o planejamento anterior. Token cifrado na outbox, consumo transacional e worker já foram implementados; ledger, direitos completos, purge e integração HTTP continuam pendentes. Consulte o [roteiro atualizado da API](../../../api/docs/auth-pending-work.md), que detalha entregas e critérios sem declarar aprovação jurídica.
+
 ## Objetivo
 
 Concluir controles de privacidade necessários à autenticação e preparar o
