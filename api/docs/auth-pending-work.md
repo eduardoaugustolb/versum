@@ -1,150 +1,150 @@
-# Pendências de autenticação e privacidade da API
+# API authentication and privacy pending work
 
-Atualizado em 2026-11-07. Branch inspecionada: `feat/auth`, HEAD `7046107`, incluindo alterações locais de testes ainda sem commit. Este é o retrato técnico corrente e o roteiro de conclusão; os planos do Vault e a auditoria de outubro preservam contexto histórico. Não representa implementação realizada, aprovação jurídica ou prontidão para produção.
+Updated on 2026-11-07. Inspected branch: `feat/auth`, HEAD `7046107`, including local test changes not yet committed. This is the current technical snapshot and completion roadmap; Vault plans and the October audit preserve historical context. It does not represent implemented work, legal approval, or production readiness.
 
-## 1. O que está implementado
+## 1. What is implemented
 
-| Área | Evidência | Limite atual |
+| Area | Evidence | Current limit |
 | --- | --- | --- |
-| Solicitação HTTP | `internal/transport/httpapi/identityaccess/routes.go`: `POST /auth/magic-link` | É a única rota de autenticação registrada. |
-| Emissão transacional | `RequestMagicLink`: usuário, hash do token e evento na mesma unidade de trabalho | Cria usuário antes da confirmação; não recebe versão dos termos. |
-| Proteção de dados | E-mail AES-GCM, lookup HMAC versionado, tokens/sessões persistidos como hash, payload cifrado | Recifragem e retirada segura de chaves antigas pendentes. |
-| Entrega | Handler, templates HTML/texto, sender Resend e `cmd/worker` | Sem confirmação de entrega real; cliente de confirmação e consumo HTTP ausentes. |
-| Outbox | Claims concorrentes, leases, retries limitados, confirmação condicional e remoção de payload terminal | Limpeza por expiração/consumo e retenção dos metadados pendentes. |
-| Consumo | `ConsumeMagicLink` e testes PostgreSQL de consumo atômico/concorrente | Não exposto por HTTP. |
-| Sessões | `RotateSession`, `RevokeSessionFamily`, repositório e testes | Não equivalem a middleware autenticador, logout global ou gestão por dispositivo prontos. |
-| Exclusão | `DeleteUser`, revalidação da sessão sob lock e cascatas do banco | Sem endpoint e sem cobertura de todo o ciclo externo de exclusão. |
-| Testes locais adicionais | Inventário em [integration-tests.md](integration-tests.md) | Parte ainda sem commit; validação de 23/10 é histórica, não uma nova execução em 07/11. |
+| HTTP request | `internal/transport/httpapi/identityaccess/routes.go`: `POST /auth/magic-link` | It is the only registered authentication route. |
+| Transactional issuance | `RequestMagicLink`: user, token hash, and event in the same unit of work | Creates the user before confirmation; does not receive a terms version. |
+| Data protection | Email AES-GCM, versioned HMAC lookup, tokens/sessions persisted as hash, encrypted payload | Re-encryption and safe removal of old keys pending. |
+| Delivery | Handler, HTML/text templates, Resend sender, and `cmd/worker` | No validated real delivery; confirmation client and HTTP consumption absent. |
+| Outbox | Concurrent claims, leases, limited retries, conditional confirmation, and terminal payload removal | Cleanup by expiration/consumption and metadata retention pending. |
+| Consumption | `ConsumeMagicLink` and PostgreSQL atomic/concurrent consumption tests | Not exposed over HTTP. |
+| Sessions | `RotateSession`, `RevokeSessionFamily`, repository, and tests | Not equivalent to an authenticating middleware, global logout, or device management ready for use. |
+| Deletion | `DeleteUser`, session revalidation under lock, and database cascades | No endpoint and no coverage of the full external deletion cycle. |
+| Additional local tests | Inventory in [integration-tests.md](integration-tests.md) | Part still uncommitted; the 10/23 validation is historical, not a new run on 11/07. |
 
-## 2. Ordem de execução
+## 2. Execution order
 
-1. Revisar e consolidar os testes locais; atualizar evidências de validação.
-2. Fixar contrato de acesso, ativação da conta, HTTP e credenciais de sessão.
-3. Conectar consumo, autenticação, rotação e logout; verificar jornada completa.
-4. Fechar entrada HTTP, concorrência, logs, proxy e limites.
-5. Implementar retenção, limpeza, recifragem e direitos do titular.
-6. Implementar consentimentos somente para finalidades efetivamente habilitadas que dependam deles.
-7. Reconciliar documentação e reunir evidências operacionais antes do lançamento.
+1. Review and consolidate local tests; update validation evidence.
+2. Fix the access contract, account activation, HTTP, and session credentials.
+3. Connect consumption, authentication, rotation, and logout; verify the full journey.
+4. Close HTTP entry, concurrency, logs, proxy, and limits.
+5. Implement retention, cleanup, re-encryption, and data-subject rights.
+6. Implement consents only for purposes actually enabled that depend on them.
+7. Reconcile documentation and gather operational evidence before launch.
 
-As etapas 2–4 encerram a principal lacuna funcional de auth. As demais não desaparecem por o login funcionar. Consentimentos de um módulo futuro devem estar prontos antes de ativar o tratamento correspondente.
+Steps 2-4 close the main functional auth gap. The others do not disappear because login works. Consents for a future module must be ready before activating the corresponding processing.
 
-## 3. Contrato de acesso e ativação da conta
+## 3. Access contract and account activation
 
-- [ ] Definir e documentar representação de pedido/identidade provisória e transição para conta confirmada. Hoje `RequestMagicLink` persiste `User` antes de provar controle do e-mail.
-- [ ] Referenciar versão recuperável dos termos no pedido informado; definir como a confirmação vincula essa versão à conta. Separar aceite contratual, ciência do aviso e consentimentos opcionais.
-- [ ] Definir expiração/limpeza dos pedidos não confirmados e tratamento dos usuários já persistidos sem confirmação.
-- [ ] Explicitar política de múltiplos links: coexistência ou invalidação, efeitos na outbox e comportamento sob concorrência. Não presumir invalidação de links anteriores apenas por existir TTL.
-- [ ] Manter leitura pública e resposta de solicitação uniforme para conta existente e inexistente.
+- [ ] Define and document the representation of the provisional request/identity and the transition to a confirmed account. Today `RequestMagicLink` persists `User` before proving email control.
+- [ ] Reference a recoverable version of the terms in the informed request; define how confirmation binds that version to the account. Separate contractual acceptance, awareness of the notice, and optional consents.
+- [ ] Define expiration/cleanup of unconfirmed requests and handling of users already persisted without confirmation.
+- [ ] Spell out the policy for multiple links: coexistence or invalidation, effects on the outbox, and behavior under concurrency. Do not assume previous links are invalidated merely because a TTL exists.
+- [ ] Keep public reading and the request response uniform for existing and nonexistent accounts.
 
-Critério de conclusão: testes demonstram que pedir um link não ativa conta, confirmar uma vez ativa a identidade correta, termos são recuperáveis e pedidos abandonados são eliminados conforme regra definida. Decisões existentes: [contrato de acesso](../.lgpd/access-contract.md).
+Completion criterion: tests demonstrate that requesting a link does not activate an account, confirming once activates the correct identity, terms are recoverable, and abandoned requests are removed per the defined rule. Existing decisions: [access contract](../.lgpd/access-contract.md).
 
-## 4. Consumo HTTP e ciclo de sessão
+## 4. HTTP consumption and session cycle
 
-Os nomes de novas rotas devem ser definidos no contrato; a lista abaixo descreve operações necessárias, sem declarar endpoints existentes.
+New route names must be defined in the contract; the list below describes necessary operations, without declaring existing endpoints.
 
-- [ ] Adaptar `ConsumeMagicLink` ao HTTP e injetá-lo no bootstrap. Definir request, status, erros neutros e emissão da credencial somente após commit.
-- [ ] Rejeitar token inexistente, expirado, consumido e vínculo excluído sem expor segredo ou existência da conta. Dois consumos concorrentes devem emitir uma única sessão.
-- [ ] Implementar autenticação de sessão no servidor: resolver segredo, validar expiração/revogação/substituição e disponibilizar identidade confiável aos handlers privados.
-- [ ] Definir se credencial substituída é recusada nas rotas comuns e quando sua apresentação caracteriza reutilização. Preservar a revogação da família já implementada na rotação.
-- [ ] Conectar rotação HTTP a `RotateSession`; documentar expiração absoluta e concorrência. Atualmente a sessão sucessora mantém `ExpiresAt` da anterior; renovação deslizante exigiria decisão explícita.
-- [ ] Implementar consulta da sessão atual, listagem mínima das sessões e revogação individual por dispositivo, com autorização por titular.
-- [ ] Conectar logout da família a `RevokeSessionFamily`; implementar separadamente logout de todas as famílias. Revogar família não equivale a revogar todas as sessões da conta.
-- [ ] Completar cookies web: nome, Path/Domain, HttpOnly, Secure, SameSite, validade e remoção. Definir proteção CSRF e origens permitidas conforme a implantação real.
-- [ ] Definir contrato de credenciais do Android em seu plano; evitar expor segredo web em JSON sem necessidade.
-- [ ] Manter catálogo público e bloquear rotas privadas sem sessão válida; falhas do banco não devem conceder acesso.
+- [ ] Adapt `ConsumeMagicLink` to HTTP and inject it into bootstrap. Define request, status, neutral errors, and credential issuance only after commit.
+- [ ] Reject nonexistent, expired, consumed, and deleted-linkage tokens without exposing the secret or account existence. Two concurrent consumptions must issue a single session.
+- [ ] Implement server-side session authentication: resolve the secret, validate expiration/revocation/substitution, and provide a trusted identity to private handlers.
+- [ ] Define whether a substituted credential is rejected on common routes and when its presentation constitutes reuse. Preserve the family revocation already implemented in rotation.
+- [ ] Connect HTTP rotation to `RotateSession`; document absolute expiration and concurrency. The successor session currently keeps the previous `ExpiresAt`; sliding renewal would require an explicit decision.
+- [ ] Implement lookup of the current session, minimal listing of sessions, and individual revocation per device, with authorization by owner.
+- [ ] Connect family logout to `RevokeSessionFamily`; implement separately logout of all families. Revoking a family does not equal revoking all account sessions.
+- [ ] Complete web cookies: name, Path/Domain, HttpOnly, Secure, SameSite, validity, and removal. Define CSRF protection and allowed origins per the real deployment.
+- [ ] Define the Android credential contract in its plan; avoid exposing the web secret in JSON unnecessarily.
+- [ ] Keep the public catalog and block private routes without a valid session; database failures must not grant access.
 
-Critério de conclusão: testes HTTP e PostgreSQL cobrem emissão, acesso, expiração, rotação, reutilização, logout e isolamento de usuários/dispositivos. Cookies são emitidos/limpos corretamente; segredo não aparece em logs ou respostas de erro.
+Completion criterion: HTTP and PostgreSQL tests cover issuance, access, expiration, rotation, reuse, logout, and isolation of users/devices. Cookies are issued/cleared correctly; the secret does not appear in logs or error responses.
 
-## 5. Confirmação no cliente e entrega real
+## 5. Client confirmation and real delivery
 
-- [ ] Implementar página web de confirmação e integração com o consumo HTTP. O e-mail aponta para `MAGIC_LINK_ACCESS_URL`; o worker não cria a página.
-- [ ] Exigir ação explícita para consumir o link, evitando consumo automático por scanners; retirar token da URL/histórico e impedir captura por analytics, referrer, proxy e APM.
-- [ ] Validar redirecionamentos e impedir destinos arbitrários; aplicar política de referrer compatível.
-- [ ] Testar jornada HTTP → PostgreSQL → worker → servidor de e-mail sintético → consumo → sessão. A suíte atual cobre partes, não essa jornada completa.
-- [ ] Validar envio real em ambiente controlado com remetente e credenciais configurados; registrar apenas resultado operacional sem token/endereço pessoal.
-- [ ] Cobrir exclusão/consumo concorrentes ao envio. Link deve permanecer inutilizável após exclusão mesmo se o provedor já recebeu a mensagem.
-- [ ] Documentar rollout de template, remetente e URL com eventos pendentes: preservar payload de envio sob a mesma chave de idempotência ou drenar antes da alteração.
+- [ ] Implement the web confirmation page and integration with HTTP consumption. The email points to `MAGIC_LINK_ACCESS_URL`; the worker does not create the page.
+- [ ] Require an explicit action to consume the link, avoiding automatic consumption by scanners; remove the token from URL/history and prevent capture by analytics, referrer, proxy, and APM.
+- [ ] Validate redirects and prevent arbitrary destinations; apply a compatible referrer policy.
+- [ ] Test the HTTP → PostgreSQL → worker → synthetic email server → consumption → session journey. The current suite covers parts, not this complete journey.
+- [ ] Validate real sending in a controlled environment with configured sender and credentials; record only operational result without token/personal address.
+- [ ] Cover concurrent deletion/consumption at send time. The link must remain unusable after deletion even if the provider already received the message.
+- [ ] Document template, sender, and URL rollout with pending events: preserve the send payload under the same idempotency key or drain before the change.
 
-Critério de conclusão: evidência da jornada completa, recuperação após interrupção e ausência de segundo consumo. A entrega permanece pelo menos uma vez; idempotência do provedor não substitui a confirmação da outbox.
+Completion criterion: evidence of the complete journey, recovery after interruption, and no second consumption. Delivery remains at least once; provider idempotency does not replace outbox confirmation.
 
-## 6. Entrada, abuso, concorrência e logs
+## 6. Input, abuse, concurrency, and logs
 
-- [ ] Limitar body antes do decode; rejeitar documento JSON adicional e campos inválidos; aceitar media type JSON com charset usando parser apropriado.
-- [ ] Definir status/contrato dos erros e testar falhas de dependência. O handler atual exige Content-Type literal e registra erro bruto do caso de uso.
-- [ ] Trocar chave Redis derivada de SHA-256 do e-mail por HMAC com segredo separado, namespace e política de rotação que não reinicie inadvertidamente a cota.
-- [ ] Definir proxies confiáveis e origem do IP sem aceitar header forjado. Cobrir acesso direto e tráfego pelo proxy.
-- [ ] Testar falha fechada do limite de auth, concorrência da cota e expiração; registrar limitações do miniredis frente ao Redis real.
-- [ ] Testar duas solicitações simultâneas para o mesmo e-mail no PostgreSQL: um usuário, tokens/eventos consistentes e ausência de erro de transação abortada ao cliente.
-- [ ] Sanitizar erros de banco, cache e provedor em todas as fronteiras. Adicionar testes com segredos sintéticos capturando logs e respostas.
+- [ ] Limit body before decoding; reject additional JSON documents and invalid fields; accept JSON media type with charset using an appropriate parser.
+- [ ] Define status/contract of errors and test dependency failures. The current handler requires a literal Content-Type and logs the raw use-case error.
+- [ ] Replace the Redis key derived from SHA-256 of the email with HMAC under a separate secret, namespace, and rotation policy that does not inadvertently reset the quota.
+- [ ] Define trusted proxies and the origin of the IP without accepting a forged header. Cover direct access and traffic through the proxy.
+- [ ] Test closed failure of the auth limit, quota concurrency, and expiration; record miniredis limitations versus real Redis.
+- [ ] Test two simultaneous requests for the same email in PostgreSQL: one user, consistent tokens/events, and no aborted-transaction error reaching the client.
+- [ ] Sanitize database, cache, and provider errors at all boundaries. Add tests with synthetic secrets capturing logs and responses.
 
-Critério de conclusão: body excessivo/concatenado, charset, cache indisponível, headers forjados e concorrência têm respostas previsíveis; nenhum teste captura e-mail, token, cookie ou URL de autenticação em logs públicos.
+Completion criterion: oversized/concatenated body, charset, unavailable cache, forged headers, and concurrency have predictable responses; no test captures email, token, cookie, or authentication URL in public logs.
 
-## 7. Retenção, purge e rotação de chaves
+## 7. Retention, purge, and key rotation
 
-- [ ] Fixar por entidade/estado: prazo, gatilho, exceções e responsável; não confundir expiração lógica com exclusão física.
-- [ ] Implementar job em lotes, idempotente e retomável para pedidos não confirmados, tokens, sessões e eventos/metadados da outbox.
-- [ ] Limpar payloads de links consumidos, expirados e cancelados mesmo sem processamento bem-sucedido pelo worker; coordenar limpeza com leases e tentativas em curso.
-- [ ] Cobrir cache e demais derivados; documentar réplicas, backups e restauração que reaplique exclusões.
-- [ ] Implementar recifragem de e-mail e outbox com versão corrente, retomada e verificação. Atualizar lookup não recifra ciphertext antigo.
-- [ ] Só retirar chave anterior após verificar dependências de registros, entregas pendentes e backups.
+- [ ] Fix per entity/state: deadline, trigger, exceptions, and owner; do not confuse logical expiration with physical deletion.
+- [ ] Implement a batched, idempotent, resumable job for unconfirmed requests, tokens, sessions, and outbox events/metadata.
+- [ ] Clean payloads of consumed, expired, and canceled links even without successful worker processing; coordinate cleanup with leases and in-flight attempts.
+- [ ] Cover cache and other derivatives; document replicas, backups, and restoration that reapply deletions.
+- [ ] Implement email and outbox re-encryption with the current version, resumption, and verification. Updating the lookup does not re-encrypt old ciphertext.
+- [ ] Remove a previous key only after verifying dependencies of records, pending deliveries, and backups.
 
-Critério de conclusão: relógio controlado demonstra fronteiras de retenção, repetição não causa efeitos indevidos e falha parcial permite retomada. Rotação mantém leitura/entrega dos dados antigos. Prazos ainda devem ser definidos no [plano de retenção](../.lgpd/retention.md).
+Completion criterion: controlled clock demonstrates retention boundaries, repetition causes no undue effects, and partial failure allows resumption. Rotation keeps reading/delivery of old data working. Deadlines still need definition in the [retention plan](../.lgpd/retention.md).
 
-## 8. Direitos do titular
+## 8. Data-subject rights
 
-- [ ] Implementar consulta autenticada de conta/sessões e exportação compreensível, incluindo termos e consentimentos quando existirem. Nunca exportar hashes, segredos ou chaves.
-- [ ] Implementar correção de e-mail com confirmação do novo endereço, atualização atômica de ciphertext/lookup e política de revogação de links/sessões.
-- [ ] Expor `DeleteUser` via HTTP com proteção contra requisições indevidas e remoção do cookie; completar limpeza de derivados e coordenação com entregas em andamento.
-- [ ] Definir atendimento dos direitos não automatizados: canal, verificação do solicitante, protocolo, responsáveis e registro mínimo da resposta.
-- [ ] Definir quais evidências podem permanecer após exclusão, por quanto tempo e sob qual justificativa; não preservar ledger indefinidamente por conveniência.
+- [ ] Implement authenticated lookup of account/sessions and comprehensible export, including terms and consents when they exist. Never export hashes, secrets, or keys.
+- [ ] Implement email correction with confirmation of the new address, atomic update of ciphertext/lookup, and a policy for revoking links/sessions.
+- [ ] Expose `DeleteUser` over HTTP with protection against undue requests and cookie removal; complete derivative cleanup and coordination with in-flight deliveries.
+- [ ] Define handling of rights not automated: channel, requester verification, protocol, owners, and minimal record of the response.
+- [ ] Define which evidence may remain after deletion, for how long, and under which justification; do not preserve the ledger indefinitely for convenience.
 
-Critério de conclusão: A não consulta/altera/exclui dados de B; sessão revogada não autoriza exclusão; retry de worker não recria dados; exportação não contém material de autenticação. O caso de uso de exclusão existente é uma parte dessa entrega.
+Completion criterion: A does not query/alter/delete B's data; a revoked session does not authorize deletion; worker retry does not recreate data; export contains no authentication material. The existing deletion use case is part of this delivery.
 
-## 9. Consentimentos por finalidade
+## 9. Consent by purpose
 
-Não há migrations de versões de política/consentimentos nem módulo/rotas de ledger implementados. O projeto distingue conta opcional por acordo de acesso, aviso de privacidade e consentimentos específicos. Este roteiro registra essa decisão existente; não reavalia nem aprova as bases jurídicas.
+There are no policy/consent version migrations nor a ledger module/routes implemented. The project distinguishes an optional account by access agreement, privacy notice, and specific consents. This roadmap records that existing decision; it does not reassess or approve the legal bases.
 
-### Decisões antes do schema
+### Decisions before the schema
 
-- [ ] Identificar quais finalidades serão realmente ativadas e quais dependem de consentimento; registrar separadamente conta, progresso, lembretes e analytics.
-- [ ] Definir texto específico, versão, necessidade de novo consentimento, efeitos da recusa/revogação e retenção da prova para cada finalidade.
-- [ ] Manter módulos dependentes desativados até conclusão dos controles correspondentes; não criar checkbox obrigatório genérico para liberar a conta.
+- [ ] Identify which purposes will actually be enabled and which depend on consent; record separately account, progress, reminders, and analytics.
+- [ ] Define specific text, version, need for new consent, effects of refusal/revocation, and retention of proof for each purpose.
+- [ ] Keep dependent modules disabled until the corresponding controls are complete; do not create a generic mandatory checkbox to release the account.
 
-### Modelo e casos de uso
+### Model and use cases
 
-- [ ] Manter versões imutáveis e recuperáveis do texto apresentado: identificador, finalidade, versão, conteúdo/hash e publicação/vigência. Hash sozinho não recupera o texto.
-- [ ] Implementar ledger append-only durante a retenção: titular, finalidade, versão, ação conceder/revogar, instante do evento e desempate determinístico.
-- [ ] Definir ordenação com revogação prevalecendo no mesmo instante, idempotência e tratamento de concorrência. Não derivar estado somente de `granted_at`.
-- [ ] Implementar consulta de finalidades/textos e estado atual, concessão e revogação autenticadas; servidor determina o titular. Nomes das rotas ainda a definir.
-- [ ] Rejeitar versão inexistente/incompatível e finalidade desconhecida ou desativada. Não migrar automaticamente concessão para texto materialmente diferente.
-- [ ] Minimizar origem/evidências; IP e user-agent não são campos obrigatórios por padrão.
+- [ ] Keep immutable, recoverable versions of the presented text: identifier, purpose, version, content/hash, and publication/effectiveness. Hash alone does not recover the text.
+- [ ] Implement an append-only ledger during retention: subject, purpose, version, grant/revoke action, event instant, and deterministic tie-breaking.
+- [ ] Define ordering with revocation prevailing at the same instant, idempotency, and concurrency handling. Do not derive state solely from `granted_at`.
+- [ ] Implement lookup of purposes/texts and current state, authenticated grant and revocation; the server determines the subject. Route names still to be defined.
+- [ ] Reject nonexistent/incompatible version and unknown or disabled purpose. Do not automatically migrate a grant to materially different text.
+- [ ] Minimize origin/evidence; IP and user-agent are not required fields by default.
 
-### Efeito operacional e testes
+### Operational effect and tests
 
-- [ ] Verificar autorização por finalidade no ponto de tratamento; persistir ledger sem conectá-lo ao módulo não conclui a entrega.
-- [ ] Propagar revogação a jobs, filas, caches e fornecedores aplicáveis; definir limite para trabalho já iniciado e descarte dos dados conforme decisão registrada.
-- [ ] Permitir recusa/revogação opcional sem bloquear leitura pública ou funções independentes.
-- [ ] Incluir evidências na consulta/exportação e reconciliar exclusão da conta com retenção justificada da prova.
-- [ ] Testar concessão/revogação/reconcessão, repetição idempotente, concorrência, desempate, versão inválida, isolamento, indisponibilidade e bloqueio efetivo do tratamento.
+- [ ] Verify authorization by purpose at the processing point; persisting the ledger without connecting it to the module does not complete delivery.
+- [ ] Propagate revocation to applicable jobs, queues, caches, and providers; define the limit for work already started and data disposal per the recorded decision.
+- [ ] Allow optional refusal/revocation without blocking public reading or independent functions.
+- [ ] Include evidence in lookup/export and reconcile account deletion with justified retention of proof.
+- [ ] Test grant/revoke/re-grant, idempotent repetition, concurrency, tie-breaking, invalid version, isolation, unavailability, and effective blocking of processing.
 
-Critério de conclusão: uma finalidade consentida só processa dados com estado válido; revogar produz efeito verificável nos componentes envolvidos. Se nenhuma for habilitada nesta branch, documentar explicitamente esse limite e não marcar o módulo como implementado. Contexto: [revisão do consentimento](../.lgpd/consent/review.md).
+Completion criterion: a consented purpose processes data only with valid state; revoking produces a verifiable effect in the involved components. If none is enabled in this branch, document that limit explicitly and do not mark the module as implemented. Context: [consent review](../.lgpd/consent/review.md).
 
-## 10. Validação e encerramento
+## 10. Validation and closure
 
-- [ ] Revisar testes locais, helper de schemas isolados e documentação antes de consolidar em commit.
-- [ ] Executar suíte sem depender de resultados em cache; PostgreSQL configurado para não pular integrações, detector de corridas e análise estática. Registrar comandos, versão do banco, resultado e skips.
-- [ ] Separar evidência de Redis real, miniredis, HTTP local do SDK e entrega real; nenhuma substitui automaticamente a outra.
-- [ ] Validar catálogo público após conectar middleware de sessão.
-- [ ] Atualizar README, planos ativos, checklist de implementação e limitações conforme cada entrega; registrar itens concluídos com evidência.
-- [ ] Antes de lançamento, completar informações factuais de controlador/canais, termos/aviso, fornecedores/regiões, retenção e operação de segredos/backups/incidentes conforme os planos existentes. Minutas não equivalem a publicação.
+- [ ] Review local tests, isolated schema helper, and documentation before consolidating into a commit.
+- [ ] Run the suite without relying on cached results; PostgreSQL configured not to skip integrations, race detector, and static analysis. Record commands, database version, result, and skips.
+- [ ] Separate evidence of real Redis, miniredis, local HTTP of the SDK, and real delivery; none automatically substitutes for another.
+- [ ] Validate the public catalog after connecting the session middleware.
+- [ ] Update README, active plans, implementation checklist, and limitations as each delivery lands; record completed items with evidence.
+- [ ] Before launch, complete factual information for controller/channels, terms/notice, providers/regions, retention, and operations of secrets/backups/incidents per the existing plans. Drafts do not equal publication.
 
-Auth funcional concluída: solicitar, entregar, confirmar, autenticar, rotacionar e encerrar acesso pela API, com autorização e testes completos. Privacidade/consentimentos concluídos no escopo: ativação/termos, retenção, direitos e controles por finalidade efetivamente habilitada, com efeitos e evidências. Não tratar fechamento de auth como conclusão automática do Plano 04.
+Auth functionality complete: request, deliver, confirm, authenticate, rotate, and end access via the API, with authorization and complete tests. Privacy/consents complete in scope: activation/terms, retention, rights, and controls for each purpose actually enabled, with effects and evidence. Do not treat auth closure as automatic completion of Plan 04.
 
-## Referências e limites desta atualização
+## References and limits of this update
 
-- [Limitações de auth](auth-known-limitations.md)
-- [Worker da outbox](outbox-worker.md)
-- [Inventário dos testes](integration-tests.md)
-- [Checklist histórico da branch](../.lgpd/feat-auth-implementation.md)
+- [Auth limitations](auth-known-limitations.md)
+- [Outbox worker](outbox-worker.md)
+- [Test inventory](integration-tests.md)
+- [Historical branch checklist](../.lgpd/feat-auth-implementation.md)
 
-Inspeção documental e do código em 07/11; nenhuma suíte foi reexecutada para produzir este roteiro. O inventário de 23/10 registra sua própria validação histórica. Nenhuma rota, migration, política ou aprovação foi criada por esta atualização documental.
+Documentary and code inspection on 11/07; no suite was re-run to produce this roadmap. The 10/23 inventory records its own historical validation. No route, migration, policy, or approval was created by this documentary update.

@@ -1,16 +1,16 @@
-# Código de Conduta
+# Code of Conduct
 
-## Nosso compromisso
+## Our commitment
 
-Participantes do Versum devem tratar outras pessoas com respeito. Comentários,
-issues, pull requests e discussões devem se concentrar no trabalho e acolher
-pessoas com diferentes experiências, origens e crenças.
+Versum participants must treat other people with respect. Comments,
+issues, pull requests, and discussions should focus on the work and welcome
+people with different experiences, backgrounds, and beliefs.
 
-Não são aceitos ataques pessoais, assédio, discriminação, publicação de dados
-pessoais ou conduta que prejudique a colaboração.
+Personal attacks, harassment, discrimination, publication of personal data,
+and conduct that harms collaboration are not accepted.
 
-## Aplicação
+## Enforcement
 
-Mantenedores podem editar, remover ou rejeitar contribuições que não sigam este
-código. Para relatar uma situação, use o contato privado disponível no perfil do
-proprietário do repositório. Não publique detalhes sensíveis em issues.
+Maintainers may edit, remove, or reject contributions that do not follow this
+code. To report a situation, use the private contact available in the
+repository owner's profile. Do not publish sensitive details in issues.

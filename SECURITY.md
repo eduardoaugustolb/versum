@@ -1,12 +1,11 @@
-# Política de Segurança
+# Security Policy
 
-Se encontrar uma vulnerabilidade, não abra uma issue pública com passos de
-exploração, tokens, dados pessoais ou detalhes que permitam abuso.
+If you find a vulnerability, do not open a public issue with exploitation
+steps, tokens, personal data, or details that enable abuse.
 
-Use o canal privado de reporte de vulnerabilidades do GitHub para este
-repositório. Caso ele não esteja disponível, entre em contato com o proprietário
-do repositório pelo GitHub e informe apenas que precisa enviar um relato de
-segurança.
+Use the GitHub private vulnerability reporting channel for this repository.
+If it is not available, contact the repository owner via GitHub and state only
+that you need to send a security report.
 
-Relatos úteis incluem uma descrição do impacto, versões afetadas, passos mínimos
-de reprodução e uma sugestão de correção, se houver.
+Useful reports include a description of the impact, affected versions, minimal
+reproduction steps, and a suggested fix, if any.

@@ -1,25 +1,25 @@
-# Limites de arquitetura da API
+# API architecture boundaries
 
-O domínio mantém entidades e invariantes sem dependências de transporte ou persistência. A aplicação coordena casos de uso e declara portas. Adaptadores implementam essas portas; `cmd/api` compõe as implementações. Os handlers HTTP recebem interfaces pequenas e traduzem os resultados da aplicação em respostas.
+The domain keeps entities and invariants without dependencies on transport or persistence. The application coordinates use cases and declares ports. Adapters implement those ports; `cmd/api` composes the implementations. HTTP handlers receive small interfaces and translate application results into responses.
 
-Queries retornam DTOs e dependem de portas de leitura, como `CatalogReader`, implementadas por DAOs. Não reconstituem agregados para montar projeções. Commands continuam usando repositórios de domínio: seus adaptadores recebem DAOs e fazem a conversão entre entidades e registros, incluindo a proteção dos campos sensíveis. SQL, scan, iteração de resultados e operações em lote ficam nos DAOs. O formato JSON público continua sendo responsabilidade do transporte HTTP.
+Queries return DTOs and depend on read ports, such as `CatalogReader`, implemented by DAOs. Do not reconstitute aggregates to build projections. Commands keep using domain repositories: their adapters receive DAOs and convert between entities and records, including protection of sensitive fields. SQL, scanning, result iteration, and batch operations live in the DAOs. The public JSON format remains the responsibility of the HTTP transport.
 
-Os gerenciadores transacionais criam os DAOs com o executor da transação e os injetam nos repositórios. Separar o acesso a dados não cria transações independentes nem altera os bloqueios e updates condicionais de autenticação.
+Transactional managers create the DAOs with the transaction's executor and inject them into the repositories. Splitting data access does not create independent transactions or change the locks and conditional updates of authentication.
 
-## Catálogo
+## Catalog
 
-`PublishBook` valida o livro e a composição dos versículos antes de persistir. O domínio rejeita versículos de outro livro, capítulos acima de `ChapterCount` e identificadores duplicados de versículo. `Chapter` valida sua composição e copia os slices de entrada e saída.
+`PublishBook` validates the book and the composition of verses before persisting. The domain rejects verses from another book, chapters above `ChapterCount`, and duplicate verse identifiers. `Chapter` validates its composition and copies the input and output slices.
 
-`PublishCatalog` publica todos os livros e a versão em uma única unidade de trabalho. O seed lê arquivos e converte entradas, mas não determina a fronteira de commit. Os gerenciadores transacionais sempre agendam rollback, inclusive para panic ou falha no commit.
+`PublishCatalog` publishes all books and the version in a single unit of work. The seed reads files and converts entries, but does not determine the commit boundary. Transactional managers always schedule rollback, including for panic or commit failure.
 
-## Identidade e acesso
+## Identity and access
 
-Exclusão de usuário, logout e rotação usam uma transação e o bloqueio do usuário definido por `LockSessionsByUserID`. Após adquirir o bloqueio, os casos de uso releem a sessão. Exclusão exige uma sessão válida no instante fornecido por `clock.Clock`; logout preserva a possibilidade de revogar a família com uma credencial substituída e ainda não expirada.
+User deletion, logout, and rotation use a transaction and the user lock defined by `LockSessionsByUserID`. After acquiring the lock, use cases re-read the session. Deletion requires a valid session at the instant provided by `clock.Clock`; logout preserves the possibility of revoking the family with a replaced credential that is still not expired.
 
-`RequestMagicLink` exige uma porta `EmailRequestLimiter`. A cota por e-mail é verificada antes da transação, inclusive fora do HTTP. O adaptador de cache implementa a cota; o HTTP mantém o limite por IP e traduz cota esgotada para 429 e indisponibilidade para 503. A política de emissão configura apenas o TTL efetivamente implementado. Entrega, retenção e invalidação de links anteriores continuam pendentes, conforme `auth-known-limitations.md`.
+`RequestMagicLink` requires an `EmailRequestLimiter` port. The per-email quota is checked before the transaction, including outside HTTP. The cache adapter implements the quota; HTTP keeps the per-IP limit and translates an exhausted quota to 429 and unavailability to 503. The issuance policy configures only the TTL actually implemented. Delivery, retention, and invalidation of previous links remain pending, per `auth-known-limitations.md`.
 
-O nome do evento `identityaccess.magic_link_requested` pertence ao contrato de integração da aplicação de identidade. A outbox aceita tipos genéricos e não conhece nomes de eventos dos módulos publicadores.
+The event name `identityaccess.magic_link_requested` belongs to the integration contract of the identity application. The outbox accepts generic types and does not know publisher module event names.
 
-## Verificação
+## Verification
 
-Execute `go test ./...` e `go vet ./...`. Testes em `integration` exigem `DATABASE_URL` apontando para um banco descartável com as migrations aplicadas. Eles alteram dados e devem executar com `go test -count=1 -p 1 ./integration/...`, pois os pacotes compartilham tabelas. Há testes de rollback de conteúdo e versão e de revogação concorrente durante uma exclusão.
+Run `go test ./...` and `go vet ./...`. Tests in `integration` require `DATABASE_URL` pointing to a disposable database with migrations applied. They modify data and must run with `go test -count=1 -p 1 ./integration/...`, because the packages share tables. There are rollback tests for content and version and for concurrent revocation during a deletion.
