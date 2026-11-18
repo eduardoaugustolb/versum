@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/eduardoaugustolb/versum/api/internal/clock"
+	"github.com/eduardoaugustolb/versum/api/internal/id"
 	identitypg "github.com/eduardoaugustolb/versum/api/internal/identityaccess/adapters/postgres"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/commands"
@@ -58,7 +59,7 @@ func TestDeletionRejectsSessionRevokedWhileWaitingForLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	locking := make(chan struct{})
-	uow := observedDeletionWork{identitypg.NewUnitOfWork(db, testEmailProtector{}, nil), locking}
+	uow := observedDeletionWork{identitypg.NewUnitOfWork(db, testEmailProtector{}, nil, id.UUIDGenerator{}), locking}
 	result := make(chan error, 1)
 	go func() { result <- commands.NewDeleteUser(uow, clock.SystemClock{}).Execute(ctx, "delete-secret") }()
 	select {

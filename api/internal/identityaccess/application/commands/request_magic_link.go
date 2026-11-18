@@ -2,17 +2,14 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
 	"github.com/eduardoaugustolb/versum/api/internal/clock"
 	"github.com/eduardoaugustolb/versum/api/internal/id"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application"
-	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/events"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/policy"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/domain"
-	outboxDomain "github.com/eduardoaugustolb/versum/api/internal/outboxevent/domain"
 )
 
 type RequestMagicLink struct {
@@ -109,24 +106,7 @@ func (uc *RequestMagicLink) execute(ctx context.Context, email domain.Email, rep
 		return fmt.Errorf("saving login token: %w", err)
 	}
 
-	eventID := uc.idGenerator.Generate()
-	eventType := events.MagicLinkRequested
-
-	payload, err := json.Marshal(events.MagicLinkRequestedPayload{
-		LoginTokenID: loginToken.ID(),
-		Token:        loginTokenRaw,
-	})
-	if err != nil {
-		return fmt.Errorf("encoding event payload: %w", err)
-	}
-
-	event, err := outboxDomain.NewEvent(eventID, eventType, user.ID(), payload)
-
-	if err != nil {
-		return fmt.Errorf("creating event: %w", err)
-	}
-
-	err = repositories.Outbox.Publish(ctx, event)
+	err = repositories.EventPublisher.PublishMagicLinkRequested(ctx, user.ID(), loginToken.ID(), loginTokenRaw)
 	if err != nil {
 		return fmt.Errorf("publishing event: %w", err)
 	}

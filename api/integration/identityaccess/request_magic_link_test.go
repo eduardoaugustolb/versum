@@ -45,7 +45,7 @@ func TestRequestMagicLinkCommitsEncryptedUserTokenAndEventAtomically(t *testing.
 					t.Fatal(err)
 				}
 			}
-			uc, err := commands.NewRequestMagicLink(identitypg.NewUnitOfWork(db, emailProtector, payloadProtector), identitycrypto.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{}, policy.DefaultMagicLinkPolicy, allowEmailRequests{})
+			uc, err := commands.NewRequestMagicLink(identitypg.NewUnitOfWork(db, emailProtector, payloadProtector, id.UUIDGenerator{}), identitycrypto.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{}, policy.DefaultMagicLinkPolicy, allowEmailRequests{})
 			if err != nil {
 				t.Fatal(err)
 			}

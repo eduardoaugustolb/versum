@@ -2,12 +2,14 @@ package commands_test
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"time"
 
 	"github.com/eduardoaugustolb/versum/api/internal/clock"
 	"github.com/eduardoaugustolb/versum/api/internal/id"
 	identityports "github.com/eduardoaugustolb/versum/api/internal/identityaccess/application"
+	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/events"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/domain"
 	outboxports "github.com/eduardoaugustolb/versum/api/internal/outboxevent/application"
 	outboxdomain "github.com/eduardoaugustolb/versum/api/internal/outboxevent/domain"
@@ -18,6 +20,7 @@ var (
 	_ identityports.LoginTokenRepository     = (*FakeLoginTokenRepository)(nil)
 	_ identityports.SessionRepository        = (*FakeSessionRepository)(nil)
 	_ outboxports.OutboxRepository           = (*FakeOutboxRepository)(nil)
+	_ identityports.MagicLinkEventPublisher  = (*FakeOutboxRepository)(nil)
 	_ identityports.IdentityAccessUnitOfWork = (*FakeUnitOfWork)(nil)
 	_ clock.Clock                            = (*FakeClock)(nil)
 	_ id.Generator                           = (*FakeIDGenerator)(nil)
@@ -274,6 +277,18 @@ func (f *FakeOutboxRepository) Publish(ctx context.Context, event *outboxdomain.
 	}
 	f.Published = append(f.Published, event)
 	return nil
+}
+
+func (f *FakeOutboxRepository) PublishMagicLinkRequested(ctx context.Context, userID, loginTokenID, token string) error {
+	payload, err := json.Marshal(events.MagicLinkRequestedPayload{LoginTokenID: loginTokenID, Token: token})
+	if err != nil {
+		return err
+	}
+	event, err := outboxdomain.NewEvent("event-1", events.MagicLinkRequested, userID, payload)
+	if err != nil {
+		return err
+	}
+	return f.Publish(ctx, event)
 }
 
 // FakeUnitOfWork é o mock universal de identityports.IdentityAccessUnitOfWork.

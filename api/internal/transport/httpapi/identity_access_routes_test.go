@@ -96,6 +96,10 @@ func (r *identityOutboxRepository) Publish(_ context.Context, event *outboxdomai
 	return nil
 }
 
+func (r *identityOutboxRepository) PublishMagicLinkRequested(_ context.Context, userID, loginTokenID, token string) error {
+	return nil
+}
+
 type identityUnitOfWork struct {
 	repositories identityports.IdentityAccessUnitOfWorkRepositories
 	called       bool
@@ -137,7 +141,7 @@ func identityAccessHandlerWithCache(t *testing.T, store cache.Cache) (*httptest.
 	tokens := &identityLoginTokenRepository{}
 	outbox := &identityOutboxRepository{}
 	uow := &identityUnitOfWork{repositories: identityports.IdentityAccessUnitOfWorkRepositories{
-		Users: users, LoginTokens: tokens, Sessions: identitySessionRepository{}, Outbox: outbox,
+		Users: users, LoginTokens: tokens, Sessions: identitySessionRepository{}, EventPublisher: outbox,
 	}}
 	useCase, err := identitycommands.NewRequestMagicLink(uow, identityTokenGenerator{}, &identityIDGenerator{}, identityClock{}, policy.DefaultMagicLinkPolicy, identitycache.NewEmailRequestLimiter(store))
 	if err != nil {

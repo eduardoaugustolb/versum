@@ -76,7 +76,7 @@ func main() {
 	magicLinkPolicy := policy.MagicLinkPolicy{}
 	magicLinkPolicy.ApplyDefaults()
 
-	indentityAccessUnitOfWork := identityaccessPg.NewUnitOfWork(dbExecutor, emailProtector, payloadProtector)
+	indentityAccessUnitOfWork := identityaccessPg.NewUnitOfWork(dbExecutor, emailProtector, payloadProtector, uuidGenerator)
 
 	requestMagicLink, err := commands.NewRequestMagicLink(
 		indentityAccessUnitOfWork,

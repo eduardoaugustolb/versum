@@ -15,9 +15,9 @@ import (
 
 func newMagicLinkDeps(users *FakeUserRepository, tokens *FakeLoginTokenRepository, outbox *FakeOutboxRepository) identityports.IdentityAccessUnitOfWork {
 	return &FakeUnitOfWork{Inner: identityports.IdentityAccessUnitOfWorkRepositories{
-		Users:       users,
-		LoginTokens: tokens,
-		Outbox:      outbox,
+		Users:          users,
+		LoginTokens:    tokens,
+		EventPublisher: outbox,
 	}}
 }
 

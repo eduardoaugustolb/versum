@@ -28,7 +28,7 @@ func TestConsumeMagicLinkPersistsSessionAndRejectsReuse(t *testing.T) {
 	if err := tokens.Create(ctx, token, "link-secret"); err != nil {
 		t.Fatal(err)
 	}
-	uc, err := commands.NewConsumeMagicLink(identitypg.NewUnitOfWork(db, testEmailProtector{}, nil), cryptography.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{}, 24*time.Hour)
+	uc, err := commands.NewConsumeMagicLink(identitypg.NewUnitOfWork(db, testEmailProtector{}, nil, id.UUIDGenerator{}), cryptography.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{}, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestConsumeMagicLinkRollsBackTokenOnSessionConflict(t *testing.T) {
 	if err := tokens.Create(ctx, token, "link-secret"); err != nil {
 		t.Fatal(err)
 	}
-	uc, err := commands.NewConsumeMagicLink(identitypg.NewUnitOfWork(db, testEmailProtector{}, nil), cryptography.RandomTokenGenerator{}, fixedSessionID{value: existing.ID()}, clock.SystemClock{}, time.Hour)
+	uc, err := commands.NewConsumeMagicLink(identitypg.NewUnitOfWork(db, testEmailProtector{}, nil, id.UUIDGenerator{}), cryptography.RandomTokenGenerator{}, fixedSessionID{value: existing.ID()}, clock.SystemClock{}, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestConsumeMagicLinkRollsBackTokenOnSessionConflict(t *testing.T) {
 		t.Fatal("rollback left an extra session")
 	}
 	// The same link remains usable after the failed transaction.
-	retry, err := commands.NewConsumeMagicLink(identitypg.NewUnitOfWork(db, testEmailProtector{}, nil), cryptography.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{}, time.Hour)
+	retry, err := commands.NewConsumeMagicLink(identitypg.NewUnitOfWork(db, testEmailProtector{}, nil, id.UUIDGenerator{}), cryptography.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{}, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestConsumeMagicLinkConcurrentConsumptionIssuesOneSession(t *testing.T) {
 	if err := tokens.Create(ctx, token, "link-secret"); err != nil {
 		t.Fatal(err)
 	}
-	uc, err := commands.NewConsumeMagicLink(identitypg.NewUnitOfWork(db, testEmailProtector{}, nil), cryptography.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{}, time.Hour)
+	uc, err := commands.NewConsumeMagicLink(identitypg.NewUnitOfWork(db, testEmailProtector{}, nil, id.UUIDGenerator{}), cryptography.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{}, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestConsumeMagicLinkRejectsExpiredAndMissingTokens(t *testing.T) {
 	if err := db.Exec(ctx, "UPDATE login_tokens SET created_at = $2, expires_at = $3 WHERE id = $1", token.ID(), time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	uc, err := commands.NewConsumeMagicLink(identitypg.NewUnitOfWork(db, testEmailProtector{}, nil), cryptography.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{}, time.Hour)
+	uc, err := commands.NewConsumeMagicLink(identitypg.NewUnitOfWork(db, testEmailProtector{}, nil, id.UUIDGenerator{}), cryptography.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{}, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -127,7 +127,7 @@ func TestSessionRepositoryConcurrentRotationRevokesFamily(t *testing.T) {
 	if err := repo.CreateSession(ctx, independent, "independent-secret"); err != nil {
 		t.Fatal(err)
 	}
-	uow := identityaccesspg.NewUnitOfWork(db, testEmailProtector{}, nil)
+	uow := identityaccesspg.NewUnitOfWork(db, testEmailProtector{}, nil, id.UUIDGenerator{})
 	uc := commands.NewRotateSession(uow, cryptography.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{})
 	start := make(chan struct{})
 	results := make(chan error, 2)
