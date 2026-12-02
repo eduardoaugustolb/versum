@@ -65,6 +65,19 @@ Go is the native language of this service; no JavaScript package installation or
 
 ## Validation performed
 
+### 2026-12-02
+
+- Go toolchain: `go1.27.4` (`go version go1.27.4-X:nodwarf5 linux/amd64`); `GOTOOLCHAIN=local` used for local execution.
+- Static analysis (`cd api && GOTOOLCHAIN=local go vet ./...`): passed with exit code 0.
+- Uncached suite without `DATABASE_URL` (`cd api && GOTOOLCHAIN=local go test -race -count=1 ./...`): all 27 tested packages passed with `-race`; PostgreSQL integration tests in `integration/{catalog,database,identityaccess,outboxevent}` were skipped by `integration/testdb.New` because `DATABASE_URL` was unset.
+- Full uncached suite with disposable PostgreSQL 16 (`PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2)`):
+  - `cd api && DATABASE_URL='postgres://postgres:test@127.0.0.1:55440/postgres?sslmode=disable' GOTOOLCHAIN=local go test -race -count=1 ./...`: all 27 tested packages passed (0 failures, no races detected).
+  - `cd api && DATABASE_URL='postgres://postgres:test@127.0.0.1:55440/postgres?sslmode=disable' GOTOOLCHAIN=local go test -race -count=1 -v ./integration/...`: all 27 top-level integration tests across 5 packages (`integration/cache`, `integration/catalog`, `integration/database`, `integration/identityaccess`, `integration/outboxevent`) passed with 0 skips.
+- Evidence boundaries remain separated: `integration/{catalog,database,identityaccess,outboxevent}` ran against real PostgreSQL 16.15; `integration/cache`, `internal/cache/redis`, and `internal/transport/httpapi` ran against `miniredis` (not production Redis); `internal/email/resend` ran against a local `httptest` server (not live Resend delivery).
+- `git diff --check`: passed.
+
+### 2026-10-23 (historical)
+
 - Full suite with a disposable PostgreSQL 17, `go test -race -count=1 ./...`: passed, including all PostgreSQL integrations, with no skips due to missing database and no races detected.
 - An earlier run of the suite also passed with PostgreSQL 16; the final validation above includes the latest CopyFrom failure scenarios and the synchronized HTTP counter.
 - `git diff --check`: passed.

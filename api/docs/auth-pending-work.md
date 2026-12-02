@@ -1,6 +1,6 @@
 # API authentication and privacy pending work
 
-Updated on 2026-11-07. Inspected branch: `feat/auth`, HEAD `7046107`, including local test changes not yet committed. This is the current technical snapshot and completion roadmap; Vault plans and the October audit preserve historical context. It does not represent implemented work, legal approval, or production readiness.
+Updated on 2026-12-02. Inspected branch: `feat/auth` (test consolidation on top of `62f76ae`). Previously uncommitted local tests (`4e8fcfc`..`251672d`) and the test-consolidation cleanup are now consolidated on `feat/auth`. This remains the technical snapshot and completion roadmap; Vault plans and the October audit preserve historical context. It does not represent implemented auth completion, legal approval, or production readiness.
 
 ## 1. What is implemented
 
@@ -14,11 +14,11 @@ Updated on 2026-11-07. Inspected branch: `feat/auth`, HEAD `7046107`, including 
 | Consumption | `ConsumeMagicLink` and PostgreSQL atomic/concurrent consumption tests | Not exposed over HTTP. |
 | Sessions | `RotateSession`, `RevokeSessionFamily`, repository, and tests | Not equivalent to an authenticating middleware, global logout, or device management ready for use. |
 | Deletion | `DeleteUser`, session revalidation under lock, and database cascades | No endpoint and no coverage of the full external deletion cycle. |
-| Additional local tests | Inventory in [integration-tests.md](integration-tests.md) | Part still uncommitted; the 10/23 validation is historical, not a new run on 11/07. |
+| Consolidated local tests | Inventory in [integration-tests.md](integration-tests.md) | Consolidated on `feat/auth` and re-validated on 2026-12-02 with `go vet`, `-race -count=1`, and PostgreSQL 16.15 (0 skips); `miniredis` and local `httptest` remain simulated boundaries. |
 
 ## 2. Execution order
 
-1. Review and consolidate local tests; update validation evidence.
+1. ~~Review and consolidate local tests; update validation evidence.~~ (Completed on 2026-12-02; see [integration-tests.md](integration-tests.md).)
 2. Fix the access contract, account activation, HTTP, and session credentials.
 3. Connect consumption, authentication, rotation, and logout; verify the full journey.
 4. Close HTTP entry, concurrency, logs, proxy, and limits.
@@ -131,8 +131,8 @@ Completion criterion: a consented purpose processes data only with valid state; 
 
 ## 10. Validation and closure
 
-- [ ] Review local tests, isolated schema helper, and documentation before consolidating into a commit.
-- [ ] Run the suite without relying on cached results; PostgreSQL configured not to skip integrations, race detector, and static analysis. Record commands, database version, result, and skips.
+- [x] Review local tests, isolated schema helper, and documentation before consolidating into a commit.
+- [x] Run the suite without relying on cached results; PostgreSQL configured not to skip integrations, race detector, and static analysis. Record commands, database version, result, and skips.
 - [ ] Separate evidence of real Redis, miniredis, local HTTP of the SDK, and real delivery; none automatically substitutes for another.
 - [ ] Validate the public catalog after connecting the session middleware.
 - [ ] Update README, active plans, implementation checklist, and limitations as each delivery lands; record completed items with evidence.
@@ -147,4 +147,4 @@ Auth functionality complete: request, deliver, confirm, authenticate, rotate, an
 - [Test inventory](integration-tests.md)
 - [Historical branch checklist](../.lgpd/feat-auth-implementation.md)
 
-Documentary and code inspection on 11/07; no suite was re-run to produce this roadmap. The 10/23 inventory records its own historical validation. No route, migration, policy, or approval was created by this documentary update.
+Test consolidation and validation update on 2026-12-02; see [integration-tests.md](integration-tests.md) for exact commands, Go/PostgreSQL versions, results, and simulated boundaries. No route, migration, policy, or approval was created by this update.

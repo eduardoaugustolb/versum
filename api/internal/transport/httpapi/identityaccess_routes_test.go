@@ -3,8 +3,6 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
-	"github.com/eduardoaugustolb/versum/api/internal/cache"
-	identitycache "github.com/eduardoaugustolb/versum/api/internal/identityaccess/adapters/cache"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,11 +10,12 @@ import (
 	"time"
 
 	miniredis "github.com/alicebob/miniredis/v2"
+	"github.com/eduardoaugustolb/versum/api/internal/cache"
 	redisadapter "github.com/eduardoaugustolb/versum/api/internal/cache/redis"
 	"github.com/eduardoaugustolb/versum/api/internal/clock"
 	"github.com/eduardoaugustolb/versum/api/internal/health"
+	identitycache "github.com/eduardoaugustolb/versum/api/internal/identityaccess/adapters/cache"
 	identityapplication "github.com/eduardoaugustolb/versum/api/internal/identityaccess/application"
-	identityports "github.com/eduardoaugustolb/versum/api/internal/identityaccess/application"
 	identitycommands "github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/commands"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/policy"
 	identitydomain "github.com/eduardoaugustolb/versum/api/internal/identityaccess/domain"
@@ -101,11 +100,11 @@ func (r *identityOutboxRepository) PublishMagicLinkRequested(_ context.Context, 
 }
 
 type identityUnitOfWork struct {
-	repositories identityports.IdentityAccessUnitOfWorkRepositories
+	repositories identityapplication.IdentityAccessUnitOfWorkRepositories
 	called       bool
 }
 
-func (u *identityUnitOfWork) WithinTransaction(ctx context.Context, fn func(identityports.IdentityAccessUnitOfWorkRepositories) error) error {
+func (u *identityUnitOfWork) WithinTransaction(ctx context.Context, fn func(identityapplication.IdentityAccessUnitOfWorkRepositories) error) error {
 	u.called = true
 	return fn(u.repositories)
 }
@@ -140,7 +139,7 @@ func identityAccessHandlerWithCache(t *testing.T, store cache.Cache) (*httptest.
 	users := &identityUserRepository{}
 	tokens := &identityLoginTokenRepository{}
 	outbox := &identityOutboxRepository{}
-	uow := &identityUnitOfWork{repositories: identityports.IdentityAccessUnitOfWorkRepositories{
+	uow := &identityUnitOfWork{repositories: identityapplication.IdentityAccessUnitOfWorkRepositories{
 		Users: users, LoginTokens: tokens, Sessions: identitySessionRepository{}, EventPublisher: outbox,
 	}}
 	useCase, err := identitycommands.NewRequestMagicLink(uow, identityTokenGenerator{}, &identityIDGenerator{}, identityClock{}, policy.DefaultMagicLinkPolicy, identitycache.NewEmailRequestLimiter(store))

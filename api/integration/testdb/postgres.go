@@ -7,12 +7,15 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+var schemaSeq atomic.Uint64
 
 func New(t *testing.T) *pgxpool.Pool {
 	t.Helper()
@@ -26,7 +29,7 @@ func New(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(admin.Close)
-	schema := fmt.Sprintf("integration_%d", time.Now().UnixNano())
+	schema := fmt.Sprintf("integration_%d_%d", time.Now().UnixNano(), schemaSeq.Add(1))
 	quoted := pgx.Identifier{schema}.Sanitize()
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+quoted); err != nil {
 		t.Fatal(err)
