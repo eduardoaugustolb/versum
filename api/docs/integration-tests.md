@@ -65,15 +65,14 @@ Go is the native language of this service; no JavaScript package installation or
 
 ## Validation performed
 
-### 2026-12-02
+### 2026-12-02 (final access-contract, session, security, retention, re-encryption, and E2E validation)
 
 - Go toolchain: `go1.27.4` (`go version go1.27.4-X:nodwarf5 linux/amd64`); `GOTOOLCHAIN=local` used for local execution.
-- Static analysis (`cd api && GOTOOLCHAIN=local go vet ./...`): passed with exit code 0.
-- Uncached suite without `DATABASE_URL` (`cd api && GOTOOLCHAIN=local go test -race -count=1 ./...`): all 27 tested packages passed with `-race`; PostgreSQL integration tests in `integration/{catalog,database,identityaccess,outboxevent}` were skipped by `integration/testdb.New` because `DATABASE_URL` was unset.
+- Static analysis and builds (`cd api && GOTOOLCHAIN=local go vet ./... && GOTOOLCHAIN=local go build ./cmd/...`): passed with exit code 0.
 - Full uncached suite with disposable PostgreSQL 16 (`PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2)`):
-  - `cd api && DATABASE_URL='postgres://postgres:test@127.0.0.1:55440/postgres?sslmode=disable' GOTOOLCHAIN=local go test -race -count=1 ./...`: all 27 tested packages passed (0 failures, no races detected).
-  - `cd api && DATABASE_URL='postgres://postgres:test@127.0.0.1:55440/postgres?sslmode=disable' GOTOOLCHAIN=local go test -race -count=1 -v ./integration/...`: all 27 top-level integration tests across 5 packages (`integration/cache`, `integration/catalog`, `integration/database`, `integration/identityaccess`, `integration/outboxevent`) passed with 0 skips.
-- Evidence boundaries remain separated: `integration/{catalog,database,identityaccess,outboxevent}` ran against real PostgreSQL 16.15; `integration/cache`, `internal/cache/redis`, and `internal/transport/httpapi` ran against `miniredis` (not production Redis); `internal/email/resend` ran against a local `httptest` server (not live Resend delivery).
+  - `cd api && DATABASE_URL='postgres://postgres:test@127.0.0.1:55440/postgres?sslmode=disable' GOTOOLCHAIN=local go test -race -count=1 ./...`: all 28 tested packages passed (0 failures, no races detected).
+  - `cd api && DATABASE_URL='postgres://postgres:test@127.0.0.1:55440/postgres?sslmode=disable' GOTOOLCHAIN=local go test -race -count=1 -v ./integration/...`: all 32 top-level integration tests across 5 packages (`integration/cache`, `integration/catalog`, `integration/database`, `integration/identityaccess`, `integration/outboxevent`) passed with 0 skips, including full HTTP -> PostgreSQL -> Outbox `EventProcessor` -> local `httptest` Resend -> consumption -> session rotation/reuse -> logout/logout-all -> email change -> deletion E2E, retention purges, and key re-encryption through old-key removal.
+- Evidence boundaries remain separated: `integration/{catalog,database,identityaccess,outboxevent}` ran against real PostgreSQL 16.15; `integration/cache`, `internal/cache/redis`, and `internal/transport/httpapi` ran against `miniredis` (not production Redis); `internal/email/resend` and E2E outbox delivery ran against a local `httptest` server (not live Resend delivery).
 - `git diff --check`: passed.
 
 ### 2026-10-23 (historical)

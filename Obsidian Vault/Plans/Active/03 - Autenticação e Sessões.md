@@ -14,7 +14,7 @@ related: ["[[Docs/Architecture/Autenticação e Sessões]]", "[[Docs/Architectur
 
 # Autenticação e Sessões
 
-> Atualização técnica em 2026-11-07: o retrato de 01/10 e seus checklists abaixo são históricos. Consumo transacional, rotação/revogação de família, token cifrado na outbox e worker já existem. HTTP de consumo e ciclo completo de sessão continuam pendentes. Consulte o [roteiro atualizado da API](../../../api/docs/auth-pending-work.md) para estado, sequência e critérios de conclusão.
+> Atualização técnica em 2026-12-02: o retrato de 01/10 e seus checklists abaixo são históricos. Na `feat/auth`, o backend Go já implementa o contrato de acesso provisório com termos, consumo HTTP, cookies/CSRF, rotação/revogação e direitos do titular. Consulte [auth-known-limitations.md](../../../api/docs/auth-known-limitations.md) para o estado atual e os limites externos restantes (frontend, envio real, cliente Android e governança).
 
 ## Objetivo
 

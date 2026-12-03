@@ -1,41 +1,32 @@
-# Known limitations of the magic link flow
+# Authentication and privacy implementation status and external limits
 
-> Detailed pending-work snapshot updated on 2026-11-07: [completion roadmap](auth-pending-work.md). The details below preserve the 10/22 review.
+Updated on 2026-12-02 on branch `feat/auth`.
 
-Updated on 2026-10-22. Request, persistence, transactional publication, delivery handler, and the PostgreSQL worker exist; HTTP integration of consumption is not yet complete. No real delivery has been validated in Gmail, nor has production readiness been proven. The implementation roadmap is in [feat-auth-implementation.md](../.lgpd/feat-auth-implementation.md).
+## Implemented in the Go API
 
-## Delivery and consumption still incomplete
+- **Access contract and provisional activation (migration `000004_access-contract`):**
+  - `POST /auth/magic-link` requires an email and an active `terms_version_id` from `terms_versions` (recoverable full text + SHA-256) and returns uniform responses across new, provisional, and confirmed accounts.
+  - New accounts are persisted as provisional (`users.confirmed_at IS NULL`) and activated atomically in `ConsumeMagicLink`, which also records contractual acceptance in `user_terms_acceptances` (separate from privacy-notice awareness and optional consents).
+  - Issuing a new magic link locks the user row and invalidates previous pending `login_tokens` (`invalidated_at`); the outbox worker skips invalidated tokens.
+  - Public catalog routes (`/books`, `/books/{bookId}/chapters/{number}`) remain accessible without login or terms acceptance.
+- **HTTP consumption, sessions, cookies, and CSRF:**
+  - `POST /auth/magic-link/consume` consumes the single-use token, sets the `versum_session` cookie (`HttpOnly`, `SameSite=Lax`, `Path=/`, configurable `Domain` and `Secure`) only after commit, and returns only `session_id` and `expires_at` in JSON.
+  - Authenticated session middleware (`AuthenticateSession`) validates credentials against PostgreSQL, revokes the entire session family on reuse of a substituted credential (`401`), rejects unconfirmed users, updates `last_used_at` monotonically, and fails closed (`503`) on database outage.
+  - `POST /auth/sessions/rotate`, `GET /auth/sessions/current`, `GET /auth/sessions`, `DELETE /auth/sessions/{sessionId}`, `POST /auth/logout` (family), and `POST /auth/logout-all` (all families) are wired with CSRF validation (`Sec-Fetch-Site: cross-site` rejection + `ALLOWED_ORIGINS` allowlist on mutations) and `Referrer-Policy: no-referrer` / `Cache-Control: no-store`.
+- **HTTP input hardening, rate limits, proxy, and logs:**
+  - Strict JSON decoding (`16 KiB` `http.MaxBytesReader`, `mime.ParseMediaType` supporting UTF-8 charset, `DisallowUnknownFields`, concatenated JSON rejection).
+  - Email rate limiting uses versioned HMAC-SHA256 (`RATE_LIMIT_HMAC_KEY*`) with quota preservation across key rotations; `ClientIPResolver` honors `X-Forwarded-For` only from configured `TRUSTED_PROXIES`.
+  - HTTP handlers and `ResendSender` sanitize errors before returning or logging; synthetic-secret tests verify no email, token, cookie, or auth URL is emitted in logs or error bodies.
+- **Retention, purge, key re-encryption, and data-subject rights (migration `000005_email-change-tokens`):**
+  - Batched, idempotent, resumable retention/scrub commands: `PurgeAbandonedUnconfirmedUsers`, `PurgeIdentityRetention`, and `PurgeAndScrubOutbox`.
+  - Batched, idempotent key rotation re-encryption commands: `ReencryptUserEmails` and `ReencryptOutboxPayloads`, verified in PostgreSQL tests through old-key removal.
+  - Data-subject endpoints: `GET /me`, `GET /me/export` (account, minimal session metadata, and recoverable accepted terms text; zero hashes/secrets/keys), `POST /me/email-change` + `POST /auth/email-change/confirm` (atomic email update, pending-link invalidation, and full session revocation), and `DELETE /me`.
 
-The request payload contains `login_token_id` and the raw token, encrypted by the outbox adapter; `user_id` stays in the linkage column. `login_tokens` keeps persisting only the hash. The handler looks up by secret, checks ID and owner, ignores consumed/expired tokens and deleted records, builds HTML/text, and propagates sender failures. The [worker](outbox-worker.md) acquires and confirms by lease on PostgreSQL, with limited retry and signal-based cancellation. Completion and terminal failure erase the payload; consumption/expiration without worker processing and metadata retention still need their own cleanup.
+## Remaining limits outside the Go API
 
-The handler constructor requires a `clock.Clock` and the HTTPS URL of the web confirmation page, without query, fragment, or credentials. The handler adds `?token=...` with encoding; the destination must avoid logging/capturing that URL, remove the secret from history, and require an explicit action to consume the link, avoiding consumption by email scanners. That page is not yet implemented by the API.
-
-The sending key is `magic-link/<event_id>`. HTML/text use absolute expiration and remain identical across retries with the same dependencies/configuration. Per the [Resend documentation](https://resend.com/docs/dashboard/emails/idempotency-keys), deduplication lasts 24 hours and requires the same payload. Do not change template, URL, sender, or recipient of a pending delivery under the same key; a rollout needs to drain or preserve the delivery material version. The key does not replace outbox confirmation nor guarantee exactly-once delivery.
-
-The checks performed before sending are not an atomic barrier against concurrent deletion/consumption. A provider may already have received the email when the account is deleted; consumption must keep rejecting the link. These interleavings still need demonstration in integration tests, and provider errors need sanitization before being logged.
-
-The `ConsumeMagicLink` and `RotateSession` use cases exist, with transactional session issuance, rotation, and family revocation on reuse detection. There is still no HTTP integration of these use cases nor a complete session cookie cycle. IP and user-agent are risk metadata, not proof of the token bearer's identity.
-
-## Concurrency and HTTP edge coverage
-
-The suite does not run two simultaneous requests for the same email against PostgreSQL. The flow uses conditional find and create of the user inside a transaction, so that scenario must be covered to guarantee both requests create tokens for the same user and that no conflict or transaction error escapes to the client.
-
-Tests are also missing for concatenated JSON bodies, `Content-Type: application/json; charset=utf-8`, excessively large bodies, and use-case dependency failures. These cases must confirm the adequate HTTP response and that email and token are not included in responses or logs.
-
-## Email encryption key rotation
-
-When it finds a user by an old lookup key, the application updates the HMAC and the lookup version. It does not re-encrypt the email with the current AES-GCM key. Thus the old encryption key remains necessary while those records exist.
-
-Before removing a key from `ENCRYPTION_SECRET_PREVIOUS_KEYS`, a migration must run that reads each email with its current version, re-encrypts with the current key, and updates `email_ciphertext` and `email_encryption_key_version` transactionally. The migration must be idempotent, observable, and covered by tests with keys in distinct versions.
-
-## Endpoint abuse protection
-
-`POST /auth/magic-link` already limits requests per IP and email via Redis: 10 per minute per key, failing closed when the auth cache is unavailable. The global limit is 50 per minute per IP and may degrade open. The email identifier uses SHA-256 without a secret; replace it with HMAC under a separate key to reduce dictionary attacks. IP and derived identifiers remain linkable personal data.
-
-Body limiting before JSON decoding, rejection of concatenated documents, and handling of JSON media type with charset are still missing. Confirm the client address behind a trusted proxy without accepting forged headers. The response must remain uniform for existing and nonexistent users, avoiding account enumeration. A one-minute operational TTL does not demonstrate disposal of Redis backups/dumps.
-
-## Retention, rights, and operations
-
-The issuance policy exposes only `TTL`. Retention, invalidation of previous links, and delivery attempts are not active settings; they depend on their own use cases and workers. Logical expiration does not remove records. `DeleteUser` revalidates the session after locking the user in the same transaction as the deletion; FKs remove linked tokens, sessions, and events. HTTP integration of deletion, state-based cleanup, cache disposal, barrier against concurrent delivery, export/correction, and the channel for other rights remain pending. Error logs need demonstrated sanitization. Re-encryption must also cover the outbox and backup dependencies before removing an old key.
-
-Common-access basis defined: art. 7, V for the optional free account agreement; see [access-contract.md](../.lgpd/access-contract.md). Adjust the current creation to confirm email control before activating the account. Controller/contact, retention, providers/regions, and production controls still require definition. Awareness of the notice does not substitute consent; do not add a mandatory `conta_acesso` gate by default. Foundations and pending items are in [.lgpd/STATUS.md](../.lgpd/STATUS.md).
+- **Web confirmation frontend:** The API exposes `POST /auth/magic-link/consume` and `POST /auth/email-change/confirm`, but the web confirmation page at `MAGIC_LINK_ACCESS_URL` / `EMAIL_CHANGE_CONFIRM_URL` (which requires explicit user action to defeat email scanners and strips the token from URL/history) is outside this repository.
+- **Live Resend / Gmail delivery:** Sending is verified against a local `httptest` server using the official Resend Go SDK. Real domain verification, sender credentials, and delivery to real mailboxes remain deployment/operational validation steps.
+- **Android credential contract:** Web cookie flow is implemented; the native mobile bearer/storage contract belongs to the separate `mobile/` plan.
+- **Production operations & scheduled execution:** The API provides the retention purge and key re-encryption use cases, while periodic cron/worker scheduling, production Redis persistence/ACL hardening, and backup-restore deletion-reapplication procedures remain operational deployment tasks.
+- **Legal, governance, and publication:** Controller identity/contact, DPO designation, terms/privacy-policy publication, initial active `terms_versions` seeding, and external legal review remain non-code launch prerequisites (no draft legal text is seeded by migrations).
+- **Consent module intentionally inactive:** No consent-dependent features (synchronized reading progress, push reminders, or analytics) are enabled on this branch, so the optional LGPD consent ledger and routes are intentionally absent until such modules are built.

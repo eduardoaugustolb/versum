@@ -11,10 +11,10 @@ social profile.
 
 ## Project status
 
-The repository is in pre-alpha. The Go API already implements the biblical
-catalog, magic-link requests, and outbox delivery. The consume and session use
-cases exist, but their HTTP integration and complete privacy controls
-are still in development. See the [detailed API pending work](api/docs/auth-pending-work.md).
+The repository is in pre-alpha. The Go API implements the biblical catalog,
+magic-link authentication, session lifecycle, retention/re-encryption jobs, and
+data-subject rights endpoints; external frontend/email/legal launch prerequisites
+are tracked in [auth-known-limitations.md](api/docs/auth-known-limitations.md).
 
 ## Structure
 
