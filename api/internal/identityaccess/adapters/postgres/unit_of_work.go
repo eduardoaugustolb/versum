@@ -38,10 +38,12 @@ func (u *UnitOfWork) WithinTransaction(ctx context.Context, f func(repositories 
 	dao := NewDAO(tx)
 	outboxRepo := outboxPg.NewOutboxRepository(outboxPg.NewDAO(tx), u.OutboxPayloadProtector)
 	repositories := ports.IdentityAccessUnitOfWorkRepositories{
-		Users:          NewUserRepository(dao, u.EmailProtector),
-		LoginTokens:    NewLoginTokenRepository(dao),
-		Sessions:       NewSessionRepository(dao),
-		EventPublisher: identityoutbox.NewMagicLinkPublisher(outboxRepo, u.IDGenerator),
+		Users:             NewUserRepository(dao, u.EmailProtector),
+		LoginTokens:       NewLoginTokenRepository(dao),
+		EmailChangeTokens: NewEmailChangeTokenRepository(dao, u.EmailProtector),
+		Sessions:          NewSessionRepository(dao),
+		TermsVersions:     NewTermsVersionRepository(dao),
+		EventPublisher:    identityoutbox.NewMagicLinkPublisher(outboxRepo, u.IDGenerator),
 	}
 	err = f(repositories)
 	if err != nil {

@@ -15,10 +15,12 @@ import (
 )
 
 type LoginTokenDAO interface {
-	InsertLoginToken(ctx context.Context, id string, hash []byte, userID string, expiresAt time.Time, consumedAt any) error
+	InsertLoginToken(ctx context.Context, id string, hash []byte, userID, termsVersionID string, expiresAt time.Time, consumedAt, invalidatedAt any) error
 	LoginTokenByID(ctx context.Context, id string) (LoginTokenRecord, error)
 	LoginTokenByHash(ctx context.Context, hash []byte) (LoginTokenRecord, error)
 	ConsumeLoginToken(ctx context.Context, id string, at time.Time) error
+	InvalidatePendingLoginTokensByUserID(ctx context.Context, userID string, at time.Time) error
+	PurgeTerminalLoginTokens(ctx context.Context, terminalBefore time.Time, limit int) (int64, error)
 }
 
 type LoginTokenRepository struct{ dao LoginTokenDAO }
@@ -34,12 +36,17 @@ func (r *LoginTokenRepository) Create(ctx context.Context, token *domain.LoginTo
 		return application.ErrInvalidLoginTokenSecret
 	}
 	hash := sha256.Sum256([]byte(secret))
-	consumedAt, _ := token.ConsumedAt()
+	consumedAt, okConsumed := token.ConsumedAt()
 	var consumedAtValue any
-	if !consumedAt.IsZero() {
+	if okConsumed {
 		consumedAtValue = consumedAt
 	}
-	if err := r.dao.InsertLoginToken(ctx, token.ID(), hash[:], token.UserID(), token.ExpiresAt(), consumedAtValue); err != nil {
+	invalidatedAt, okInvalidated := token.InvalidatedAt()
+	var invalidatedAtValue any
+	if okInvalidated {
+		invalidatedAtValue = invalidatedAt
+	}
+	if err := r.dao.InsertLoginToken(ctx, token.ID(), hash[:], token.UserID(), token.TermsVersionID(), token.ExpiresAt(), consumedAtValue, invalidatedAtValue); err != nil {
 		if isUniqueViolation(err) {
 			return application.ErrLoginTokenAlreadyExists
 		}
@@ -65,6 +72,19 @@ func (r *LoginTokenRepository) FindByToken(ctx context.Context, secret string) (
 	return mapLoginToken(record, err, "finding login token by token")
 }
 
+func (r *LoginTokenRepository) InvalidatePendingByUserID(ctx context.Context, userID string, at time.Time) error {
+	if userID == "" {
+		return domain.ErrInvalidLoginTokenUserID
+	}
+	if at.IsZero() {
+		return domain.ErrInvalidLoginTokenInvalidatedAt
+	}
+	if err := r.dao.InvalidatePendingLoginTokensByUserID(ctx, userID, at.UTC()); err != nil {
+		return fmt.Errorf("invalidating pending login tokens: %w", err)
+	}
+	return nil
+}
+
 func (r *LoginTokenRepository) Save(ctx context.Context, token *domain.LoginToken) error {
 	consumedAt, ok := token.ConsumedAt()
 	if !ok {
@@ -72,12 +92,27 @@ func (r *LoginTokenRepository) Save(ctx context.Context, token *domain.LoginToke
 	}
 	err := r.dao.ConsumeLoginToken(ctx, token.ID(), consumedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
+		current, lookupErr := r.FindByID(ctx, token.ID())
+		if lookupErr == nil && current.IsInvalidated() {
+			return domain.ErrLoginTokenInvalidated
+		}
 		return domain.ErrLoginTokenAlreadyConsumed
 	}
 	if err != nil {
 		return fmt.Errorf("saving login token consumption: %w", err)
 	}
 	return nil
+}
+
+func (r *LoginTokenRepository) PurgeTerminalTokens(ctx context.Context, terminalBefore time.Time, limit int) (int64, error) {
+	if limit <= 0 {
+		return 0, application.ErrInvalidPurgeBatchSize
+	}
+	deleted, err := r.dao.PurgeTerminalLoginTokens(ctx, terminalBefore.UTC(), limit)
+	if err != nil {
+		return 0, fmt.Errorf("purging terminal login tokens: %w", err)
+	}
+	return deleted, nil
 }
 
 func mapLoginToken(record LoginTokenRecord, err error, operation string) (*domain.LoginToken, error) {
@@ -87,7 +122,7 @@ func mapLoginToken(record LoginTokenRecord, err error, operation string) (*domai
 		}
 		return nil, fmt.Errorf("%s: %w", operation, err)
 	}
-	token, err := domain.RehydrateLoginToken(record.ID, record.UserID, record.ExpiresAt, record.ConsumedAt)
+	token, err := domain.RehydrateLoginToken(record.ID, record.UserID, record.TermsVersionID, record.ExpiresAt, record.ConsumedAt, record.InvalidatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", operation, err)
 	}

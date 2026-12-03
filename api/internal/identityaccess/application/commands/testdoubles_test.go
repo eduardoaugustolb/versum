@@ -16,9 +16,11 @@ import (
 )
 
 var (
-	_ identityports.UserRepository           = (*FakeUserRepository)(nil)
-	_ identityports.LoginTokenRepository     = (*FakeLoginTokenRepository)(nil)
-	_ identityports.SessionRepository        = (*FakeSessionRepository)(nil)
+	_ identityports.UserRepository             = (*FakeUserRepository)(nil)
+	_ identityports.LoginTokenRepository       = (*FakeLoginTokenRepository)(nil)
+	_ identityports.EmailChangeTokenRepository = (*FakeEmailChangeTokenRepository)(nil)
+	_ identityports.SessionRepository          = (*FakeSessionRepository)(nil)
+	_ identityports.TermsVersionRepository     = (*FakeTermsVersionRepository)(nil)
 	_ outboxports.OutboxRepository           = (*FakeOutboxRepository)(nil)
 	_ identityports.MagicLinkEventPublisher  = (*FakeOutboxRepository)(nil)
 	_ identityports.IdentityAccessUnitOfWork = (*FakeUnitOfWork)(nil)
@@ -38,12 +40,24 @@ type FakeUserRepository struct {
 	DeleteErr      error
 	FindByIDErr    error
 	FindByEmailErr error
+	LockErr        error
+	ConfirmErr     error
+	PurgeErr       error
+	PurgedCount    int64
+	UpdateEmailErr error
+	ReencryptErr   error
+	Reencrypted    int64
+	OldKeyCount    int64
+	OldKeyCountErr error
 
 	OnCreate      func(context.Context, *domain.User) error
 	OnFindByEmail func(context.Context, domain.Email) (*domain.User, error)
 
 	Created          []*domain.User
 	DeleteCalls      []string
+	LockCalls        []string
+	ConfirmCalls     []string
+	PurgeCalls       int
 	CreateCalls      int
 	FindByIDCalls    []string
 	FindByEmailCalls []domain.Email
@@ -108,6 +122,76 @@ func (f *FakeUserRepository) FindUserByEmail(ctx context.Context, email domain.E
 	return nil, identityports.ErrUserNotFound
 }
 
+func (f *FakeUserRepository) LockUserByID(_ context.Context, id string) error {
+	f.LockCalls = append(f.LockCalls, id)
+	if f.LockErr != nil {
+		return f.LockErr
+	}
+	if _, ok := f.ByID[id]; !ok {
+		return identityports.ErrUserNotFound
+	}
+	return nil
+}
+
+func (f *FakeUserRepository) ConfirmUser(_ context.Context, id string, confirmedAt time.Time) error {
+	f.ConfirmCalls = append(f.ConfirmCalls, id)
+	if f.ConfirmErr != nil {
+		return f.ConfirmErr
+	}
+	user, ok := f.ByID[id]
+	if !ok {
+		return identityports.ErrUserNotFound
+	}
+	return user.Confirm(confirmedAt)
+}
+
+func (f *FakeUserRepository) UpdateUserEmail(_ context.Context, userID string, newEmail domain.Email, _ time.Time) error {
+	if f.UpdateEmailErr != nil {
+		return f.UpdateEmailErr
+	}
+	user, ok := f.ByID[userID]
+	if !ok {
+		return identityports.ErrUserNotFound
+	}
+	if existing, exists := f.ByEmail[newEmail.String()]; exists && existing.ID() != userID {
+		return identityports.ErrEmailAlreadyInUse
+	}
+	delete(f.ByEmail, user.Email().String())
+	var confirmedAt *time.Time
+	if at, ok := user.ConfirmedAt(); ok {
+		confirmedAt = &at
+	}
+	updated, err := domain.RehydrateUser(user.ID(), newEmail.String(), confirmedAt)
+	if err != nil {
+		return err
+	}
+	f.ByID[userID] = updated
+	f.ByEmail[newEmail.String()] = updated
+	return nil
+}
+
+func (f *FakeUserRepository) ReencryptUserEmailsBatch(context.Context, int, int, time.Time) (int64, error) {
+	if f.ReencryptErr != nil {
+		return 0, f.ReencryptErr
+	}
+	return f.Reencrypted, nil
+}
+
+func (f *FakeUserRepository) CountUsersWithOtherEncryptionKeyVersion(context.Context, int) (int64, error) {
+	if f.OldKeyCountErr != nil {
+		return 0, f.OldKeyCountErr
+	}
+	return f.OldKeyCount, nil
+}
+
+func (f *FakeUserRepository) PurgeAbandonedUnconfirmedUsers(_ context.Context, createdBefore, now time.Time, limit int) (int64, error) {
+	f.PurgeCalls++
+	if f.PurgeErr != nil {
+		return 0, f.PurgeErr
+	}
+	return f.PurgedCount, nil
+}
+
 // FakeLoginTokenRepository é o mock universal de identityports.LoginTokenRepository.
 type FakeLoginTokenRepository struct {
 	ByID    map[string]*domain.LoginToken
@@ -116,13 +200,15 @@ type FakeLoginTokenRepository struct {
 	CreateErr      error
 	FindByIDErr    error
 	FindByTokenErr error
+	InvalidateErr  error
 	SaveErr        error
 
 	OnCreate func(context.Context, *domain.LoginToken, string) error
 
-	CreatedSecret string
-	Created       *domain.LoginToken
-	CreateCalls   int
+	CreatedSecret        string
+	Created              *domain.LoginToken
+	CreateCalls          int
+	InvalidatePendingFor []string
 }
 
 func (f *FakeLoginTokenRepository) Create(ctx context.Context, token *domain.LoginToken, secret string) error {
@@ -166,8 +252,171 @@ func (f *FakeLoginTokenRepository) FindByToken(_ context.Context, secret string)
 	return nil, identityports.ErrLoginTokenNotFound
 }
 
+func (f *FakeLoginTokenRepository) InvalidatePendingByUserID(_ context.Context, userID string, at time.Time) error {
+	f.InvalidatePendingFor = append(f.InvalidatePendingFor, userID)
+	if f.InvalidateErr != nil {
+		return f.InvalidateErr
+	}
+	for _, token := range f.ByID {
+		if token.UserID() == userID && !token.IsConsumed() && !token.IsInvalidated() {
+			if err := token.Invalidate(at); err != nil {
+				return err
+			}
+		}
+	}
+	for _, token := range f.ByToken {
+		if token.UserID() == userID && !token.IsConsumed() && !token.IsInvalidated() {
+			if err := token.Invalidate(at); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (f *FakeLoginTokenRepository) Save(_ context.Context, _ *domain.LoginToken) error {
 	return f.SaveErr
+}
+
+func (f *FakeLoginTokenRepository) PurgeTerminalTokens(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+
+type FakeEmailChangeTokenRepository struct {
+	ByID           map[string]*domain.EmailChangeToken
+	ByToken        map[string]*domain.EmailChangeToken
+	CreateErr      error
+	FindByIDErr    error
+	FindByTokenErr error
+	InvalidateErr  error
+	SaveErr        error
+	Created        *domain.EmailChangeToken
+	CreatedSecret  string
+}
+
+func (f *FakeEmailChangeTokenRepository) Create(_ context.Context, token *domain.EmailChangeToken, secret string) error {
+	if f.CreateErr != nil {
+		return f.CreateErr
+	}
+	f.Created = token
+	f.CreatedSecret = secret
+	if f.ByID == nil {
+		f.ByID = map[string]*domain.EmailChangeToken{}
+	}
+	if f.ByToken == nil {
+		f.ByToken = map[string]*domain.EmailChangeToken{}
+	}
+	f.ByID[token.ID()] = token
+	f.ByToken[secret] = token
+	return nil
+}
+
+func (f *FakeEmailChangeTokenRepository) FindByID(_ context.Context, id string) (*domain.EmailChangeToken, error) {
+	if f.FindByIDErr != nil {
+		return nil, f.FindByIDErr
+	}
+	if tok, ok := f.ByID[id]; ok {
+		return tok, nil
+	}
+	return nil, identityports.ErrEmailChangeTokenNotFound
+}
+
+func (f *FakeEmailChangeTokenRepository) FindByToken(_ context.Context, secret string) (*domain.EmailChangeToken, error) {
+	if f.FindByTokenErr != nil {
+		return nil, f.FindByTokenErr
+	}
+	if tok, ok := f.ByToken[secret]; ok {
+		return tok, nil
+	}
+	return nil, identityports.ErrEmailChangeTokenNotFound
+}
+
+func (f *FakeEmailChangeTokenRepository) InvalidatePendingByUserID(_ context.Context, userID string, at time.Time) error {
+	if f.InvalidateErr != nil {
+		return f.InvalidateErr
+	}
+	for _, tok := range f.ByID {
+		if tok.UserID() == userID && !tok.IsConsumed() && !tok.IsInvalidated() {
+			if err := tok.Invalidate(at); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (f *FakeEmailChangeTokenRepository) Save(_ context.Context, _ *domain.EmailChangeToken) error {
+	return f.SaveErr
+}
+
+func (f *FakeEmailChangeTokenRepository) PurgeTerminalTokens(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+
+// FakeTermsVersionRepository é o mock universal de identityports.TermsVersionRepository.
+type FakeTermsVersionRepository struct {
+	ByID              map[string]*domain.TermsVersion
+	Acceptances       []identityports.TermsAcceptance
+	CreateErr         error
+	FindByIDErr       error
+	RecordErr         error
+	ListErr           error
+	RecordCalls       int
+}
+
+func (f *FakeTermsVersionRepository) Create(_ context.Context, version *domain.TermsVersion) error {
+	if f.CreateErr != nil {
+		return f.CreateErr
+	}
+	if f.ByID == nil {
+		f.ByID = map[string]*domain.TermsVersion{}
+	}
+	if _, exists := f.ByID[version.ID()]; exists {
+		return identityports.ErrTermsVersionAlreadyExists
+	}
+	f.ByID[version.ID()] = version
+	return nil
+}
+
+func (f *FakeTermsVersionRepository) FindByID(_ context.Context, id string) (*domain.TermsVersion, error) {
+	if f.FindByIDErr != nil {
+		return nil, f.FindByIDErr
+	}
+	if version, ok := f.ByID[id]; ok {
+		return version, nil
+	}
+	return nil, identityports.ErrTermsVersionNotFound
+}
+
+func (f *FakeTermsVersionRepository) RecordAcceptance(_ context.Context, userID, termsVersionID string, acceptedAt time.Time) error {
+	f.RecordCalls++
+	if f.RecordErr != nil {
+		return f.RecordErr
+	}
+	for _, existing := range f.Acceptances {
+		if existing.UserID == userID && existing.TermsVersionID == termsVersionID {
+			return nil
+		}
+	}
+	f.Acceptances = append(f.Acceptances, identityports.TermsAcceptance{
+		UserID:         userID,
+		TermsVersionID: termsVersionID,
+		AcceptedAt:     acceptedAt.UTC(),
+	})
+	return nil
+}
+
+func (f *FakeTermsVersionRepository) ListAcceptancesByUserID(_ context.Context, userID string) ([]identityports.TermsAcceptance, error) {
+	if f.ListErr != nil {
+		return nil, f.ListErr
+	}
+	var out []identityports.TermsAcceptance
+	for _, acceptance := range f.Acceptances {
+		if acceptance.UserID == userID {
+			out = append(out, acceptance)
+		}
+	}
+	return out, nil
 }
 
 // FakeSessionRepository é o mock universal de identityports.SessionRepository.
@@ -254,8 +503,25 @@ func (f *FakeSessionRepository) RevokeSession(_ context.Context, sessionID strin
 	return f.RevokeErr
 }
 
-func (f *FakeSessionRepository) RevokeAllSessions(_ context.Context, _ string, _ *time.Time) error {
-	return f.RevokeErr
+func (f *FakeSessionRepository) RevokeAllSessions(_ context.Context, userID string, revokedAt *time.Time) error {
+	if f.RevokeErr != nil {
+		return f.RevokeErr
+	}
+	if revokedAt == nil {
+		return domain.ErrInvalidSessionRevokedAt
+	}
+	for _, s := range f.ByID {
+		if s.UserID() == userID {
+			if err := s.Revoke(*revokedAt); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (f *FakeSessionRepository) PurgeTerminalSessions(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
 }
 
 // FakeOutboxRepository é o mock universal de outboxports.OutboxRepository.
@@ -285,6 +551,18 @@ func (f *FakeOutboxRepository) PublishMagicLinkRequested(ctx context.Context, us
 		return err
 	}
 	event, err := outboxdomain.NewEvent("event-1", events.MagicLinkRequested, userID, payload)
+	if err != nil {
+		return err
+	}
+	return f.Publish(ctx, event)
+}
+
+func (f *FakeOutboxRepository) PublishEmailChangeRequested(ctx context.Context, userID, emailChangeTokenID, token string) error {
+	payload, err := json.Marshal(events.EmailChangeRequestedPayload{EmailChangeTokenID: emailChangeTokenID, Token: token})
+	if err != nil {
+		return err
+	}
+	event, err := outboxdomain.NewEvent("event-ec-1", events.EmailChangeRequested, userID, payload)
 	if err != nil {
 		return err
 	}
@@ -381,7 +659,12 @@ func (r *FakeSessionRepository) RevokeSessionFamily(_ context.Context, userID, f
 	return nil
 }
 
-func (r *FakeSessionRepository) SaveUsage(context.Context, *domain.Session) error { return nil }
+func (r *FakeSessionRepository) SaveUsage(_ context.Context, session *domain.Session) error {
+	if r.ByID != nil && session != nil {
+		r.ByID[session.ID()] = session
+	}
+	return nil
+}
 
 type FakeEmailRequestLimiter struct {
 	Allowed bool

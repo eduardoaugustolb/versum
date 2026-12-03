@@ -2,6 +2,8 @@ package cache_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"sync"
@@ -19,7 +21,13 @@ func TestEmailLimiterQuotaIsolationExpiryAndConcurrency(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
-	limiter := limiteradapter.NewEmailRequestLimiter(cacheadapter.NewRedisCache(client))
+	limiter, err := limiteradapter.NewEmailRequestLimiter(
+		cacheadapter.NewRedisCache(client),
+		limiteradapter.RateLimitHMACKey{Version: 1, Secret: []byte("rate-limit-hmac-secret-key-v1")},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
 	email, err := domain.ParseEmail("person@example.com")
 	if err != nil {
 		t.Fatal(err)
@@ -46,9 +54,14 @@ func TestEmailLimiterQuotaIsolationExpiryAndConcurrency(t *testing.T) {
 	if allowed != 10 {
 		t.Fatalf("allowed %d requests, want 10", allowed)
 	}
+	unsalted := sha256.Sum256([]byte(email.String()))
+	unsaltedHex := hex.EncodeToString(unsalted[:])
 	for _, key := range server.Keys() {
-		if len(key) == 0 || strings.Contains(key, email.String()) {
-			t.Fatalf("email exposed in key %q", key)
+		if len(key) == 0 || strings.Contains(key, email.String()) || strings.Contains(key, unsaltedHex) {
+			t.Fatalf("email or unsalted sha256 exposed in key %q", key)
+		}
+		if !strings.HasPrefix(key, "identityaccess:magic-link:email:v1:") {
+			t.Fatalf("unexpected rate limit key namespace %q", key)
 		}
 	}
 	other, _ := domain.ParseEmail("other@example.com")
@@ -67,5 +80,45 @@ func TestEmailLimiterQuotaIsolationExpiryAndConcurrency(t *testing.T) {
 	server.SetError("ERR unavailable")
 	if ok, err := limiter.Allow(t.Context(), email); ok || err == nil {
 		t.Fatalf("cache error granted quota: %v %v", ok, err)
+	}
+}
+
+func TestEmailLimiterKeyRotationPreservesActiveQuota(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	store := cacheadapter.NewRedisCache(client)
+
+	keyV1 := limiteradapter.RateLimitHMACKey{Version: 1, Secret: []byte("rate-limit-hmac-secret-key-v1")}
+	keyV2 := limiteradapter.RateLimitHMACKey{Version: 2, Secret: []byte("rate-limit-hmac-secret-key-v2")}
+
+	email, _ := domain.ParseEmail("rotating@example.com")
+	oldLimiter, err := limiteradapter.NewEmailRequestLimiter(store, keyV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 7 {
+		ok, err := oldLimiter.Allow(t.Context(), email)
+		if !ok || err != nil {
+			t.Fatalf("v1 allow failed: %v %v", ok, err)
+		}
+	}
+
+	rotatedLimiter, err := limiteradapter.NewEmailRequestLimiter(store, keyV2, keyV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		ok, err := rotatedLimiter.Allow(t.Context(), email)
+		if !ok || err != nil {
+			t.Fatalf("v2 allow within shared quota failed: %v %v", ok, err)
+		}
+	}
+	ok, err := rotatedLimiter.Allow(t.Context(), email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Fatal("key rotation must not reset active quota mid-window")
 	}
 }

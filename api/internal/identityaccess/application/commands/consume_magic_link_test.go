@@ -21,15 +21,29 @@ func (r *consumeTokens) Save(ctx context.Context, token *domain.LoginToken) erro
 	return r.FakeLoginTokenRepository.Save(ctx, token)
 }
 
-func TestConsumeMagicLinkCreatesSessionAndConsumesToken(t *testing.T) {
+func TestConsumeMagicLinkCreatesSessionConfirmsUserAndAcceptsTerms(t *testing.T) {
 	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.FixedZone("BRT", -3*3600))
-	token, err := domain.NewLoginToken("link", "user", now.Add(time.Minute), now)
+	user, err := domain.NewUser("user", "ana@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokens := &consumeTokens{FakeLoginTokenRepository: FakeLoginTokenRepository{ByToken: map[string]*domain.LoginToken{"link-secret": token}}}
+	token, err := domain.NewLoginToken("link", "user", "terms-v1", now.Add(time.Minute), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := &FakeUserRepository{ByID: map[string]*domain.User{user.ID(): user}}
+	tokens := &consumeTokens{FakeLoginTokenRepository: FakeLoginTokenRepository{
+		ByID:    map[string]*domain.LoginToken{token.ID(): token},
+		ByToken: map[string]*domain.LoginToken{"link-secret": token},
+	}}
+	terms := &FakeTermsVersionRepository{}
 	sessions := &FakeSessionRepository{}
-	uow := &rotationUow{repos: application.IdentityAccessUnitOfWorkRepositories{LoginTokens: tokens, Sessions: sessions}}
+	uow := &rotationUow{repos: application.IdentityAccessUnitOfWorkRepositories{
+		Users:         users,
+		LoginTokens:   tokens,
+		Sessions:      sessions,
+		TermsVersions: terms,
+	}}
 	uc, err := commands.NewConsumeMagicLink(uow, sessionSecrets{secret: "session-secret"}, &FakeIDGenerator{IDs: []string{"session", "family"}}, FakeClock{NowTime: now}, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +54,12 @@ func TestConsumeMagicLinkCreatesSessionAndConsumesToken(t *testing.T) {
 	}
 	if !uow.committed || tokens.saves != 1 || sessions.CreateCalls != 1 {
 		t.Fatal("must consume once and issue a session in one transaction")
+	}
+	if !user.IsConfirmed() {
+		t.Fatal("consuming link must confirm provisional user")
+	}
+	if len(terms.Acceptances) != 1 || terms.Acceptances[0].UserID != "user" || terms.Acceptances[0].TermsVersionID != "terms-v1" || !terms.Acceptances[0].AcceptedAt.Equal(now) {
+		t.Fatalf("unexpected terms acceptance: %+v", terms.Acceptances)
 	}
 	if got.Secret != "session-secret" || got.Session.ID() != "session" || got.Session.FamilyID() != "family" || got.Session.UserID() != "user" || got.Session.IPAddress() != "192.0.2.1" || got.Session.UserAgent() != "browser" {
 		t.Fatal("incorrect issued session")
@@ -73,12 +93,23 @@ func TestConsumeMagicLinkRejectsInvalidTTL(t *testing.T) {
 func TestConsumeMagicLinkFailures(t *testing.T) {
 	now := time.Now().UTC()
 	failure := errors.New("dependency failure")
-	for _, name := range []string{"empty token", "not found", "lookup", "consumed", "expired", "expiry boundary", "generation", "empty secret", "same secret", "invalid session id", "invalid family", "invalid ip", "invalid agent", "save", "create", "begin", "commit"} {
+	for _, name := range []string{"empty token", "not found", "lookup", "consumed", "invalidated", "expired", "expiry boundary", "generation", "empty secret", "same secret", "invalid session id", "invalid family", "invalid ip", "invalid agent", "save", "confirm", "accept terms", "create", "begin", "commit"} {
 		t.Run(name, func(t *testing.T) {
-			token, _ := domain.NewLoginToken("link", "user", now.Add(time.Minute), now)
-			tokens := &consumeTokens{FakeLoginTokenRepository: FakeLoginTokenRepository{ByToken: map[string]*domain.LoginToken{"link-secret": token}}}
+			user, _ := domain.NewUser("user", "ana@example.com")
+			token, _ := domain.NewLoginToken("link", "user", "terms-v1", now.Add(time.Minute), now)
+			users := &FakeUserRepository{ByID: map[string]*domain.User{user.ID(): user}}
+			tokens := &consumeTokens{FakeLoginTokenRepository: FakeLoginTokenRepository{
+				ByID:    map[string]*domain.LoginToken{token.ID(): token},
+				ByToken: map[string]*domain.LoginToken{"link-secret": token},
+			}}
+			terms := &FakeTermsVersionRepository{}
 			sessions := &FakeSessionRepository{}
-			uow := &rotationUow{repos: application.IdentityAccessUnitOfWorkRepositories{LoginTokens: tokens, Sessions: sessions}}
+			uow := &rotationUow{repos: application.IdentityAccessUnitOfWorkRepositories{
+				Users:         users,
+				LoginTokens:   tokens,
+				Sessions:      sessions,
+				TermsVersions: terms,
+			}}
 			secrets := sessionSecrets{secret: "session-secret"}
 			ids := &FakeIDGenerator{IDs: []string{"session", "family"}}
 			at := now
@@ -97,6 +128,9 @@ func TestConsumeMagicLinkFailures(t *testing.T) {
 			case "consumed":
 				token.Consume(now)
 				want = domain.ErrLoginTokenAlreadyConsumed
+			case "invalidated":
+				token.Invalidate(now)
+				want = domain.ErrLoginTokenInvalidated
 			case "expired":
 				at = now.Add(time.Hour)
 				want = domain.ErrLoginTokenExpired
@@ -125,6 +159,10 @@ func TestConsumeMagicLinkFailures(t *testing.T) {
 				want = domain.ErrInvalidSessionUserAgent
 			case "save":
 				tokens.SaveErr = failure
+			case "confirm":
+				users.ConfirmErr = failure
+			case "accept terms":
+				terms.RecordErr = failure
 			case "create":
 				sessions.CreateErr = failure
 			case "begin":

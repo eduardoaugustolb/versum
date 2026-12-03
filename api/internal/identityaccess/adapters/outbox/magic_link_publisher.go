@@ -38,9 +38,27 @@ func (p *magicLinkPublisher) PublishMagicLinkRequested(ctx context.Context, user
 		userID,
 		payload,
 	)
-
 	if err != nil {
 		return fmt.Errorf("mouting request magic link event: %s", err)
+	}
+
+	return p.outbox.Publish(ctx, event)
+}
+
+func (p *magicLinkPublisher) PublishEmailChangeRequested(ctx context.Context, userID, emailChangeTokenID, token string) error {
+	payload, err := json.Marshal(events.EmailChangeRequestedPayload{EmailChangeTokenID: emailChangeTokenID, Token: token})
+	if err != nil {
+		return fmt.Errorf("marshaling email change event payload: %s", err)
+	}
+
+	event, err := outboxDomain.NewEvent(
+		p.ids.Generate(),
+		events.EmailChangeRequested,
+		userID,
+		payload,
+	)
+	if err != nil {
+		return fmt.Errorf("mounting email change event: %s", err)
 	}
 
 	return p.outbox.Publish(ctx, event)

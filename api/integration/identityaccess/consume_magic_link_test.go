@@ -20,10 +20,14 @@ type fixedSessionID struct{ value string }
 
 func (g fixedSessionID) Generate() string { return g.value }
 
-func TestConsumeMagicLinkPersistsSessionAndRejectsReuse(t *testing.T) {
+func TestConsumeMagicLinkActivatesUserAcceptsTermsPersistsSessionAndRejectsReuse(t *testing.T) {
 	ctx := t.Context()
 	sessions, db, _, user := setupSessionRepository(ctx, t)
+	wantTerms := createTestTermsVersion(ctx, t, db, "terms-v1", "v1", true)
 	tokens := identitypg.NewLoginTokenRepository(identitypg.NewDAO(db))
+	termsRepo := identitypg.NewTermsVersionRepository(identitypg.NewDAO(db))
+	usersRepo := identitypg.NewUserRepository(identitypg.NewDAO(db), testEmailProtector{})
+
 	token := newLoginToken(t, "consume-link", user.ID())
 	if err := tokens.Create(ctx, token, "link-secret"); err != nil {
 		t.Fatal(err)
@@ -36,6 +40,30 @@ func TestConsumeMagicLinkPersistsSessionAndRejectsReuse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	confirmedUser, err := usersRepo.FindUserByID(ctx, user.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !confirmedUser.IsConfirmed() {
+		t.Fatal("consuming link must activate provisional user")
+	}
+	firstConfirmedAt, _ := confirmedUser.ConfirmedAt()
+
+	acceptances, err := termsRepo.ListAcceptancesByUserID(ctx, user.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(acceptances) != 1 || acceptances[0].TermsVersionID != wantTerms.ID() {
+		t.Fatalf("expected acceptance for %q, got %+v", wantTerms.ID(), acceptances)
+	}
+	recoveredTerms, err := termsRepo.FindByID(ctx, acceptances[0].TermsVersionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recoveredTerms.Content() != wantTerms.Content() || !bytes.Equal(recoveredTerms.ContentSHA256(), wantTerms.ContentSHA256()) {
+		t.Fatal("accepted terms version must remain recoverable")
+	}
+
 	persisted, err := sessions.FindSessionBySecret(ctx, got.Secret)
 	if err != nil {
 		t.Fatal(err)
@@ -61,23 +89,50 @@ func TestConsumeMagicLinkPersistsSessionAndRejectsReuse(t *testing.T) {
 	if result, err := uc.Execute(ctx, "link-secret", "", ""); result != nil || !errors.Is(err, domain.ErrLoginTokenAlreadyConsumed) {
 		t.Fatalf("expected consumed-token error: %v", err)
 	}
+	// Re-login for an already confirmed user preserves original confirmed_at and idempotent acceptance.
+	secondToken := newLoginToken(t, "second-link", user.ID())
+	if err := tokens.Create(ctx, secondToken, "second-secret"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uc.Execute(ctx, "second-secret", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	reloadedUser, err := usersRepo.FindUserByID(ctx, user.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondConfirmedAt, _ := reloadedUser.ConfirmedAt()
+	if !secondConfirmedAt.Equal(firstConfirmedAt) {
+		t.Fatalf("re-login changed original confirmed_at: %v vs %v", secondConfirmedAt, firstConfirmedAt)
+	}
+	acceptancesAfter, err := termsRepo.ListAcceptancesByUserID(ctx, user.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(acceptancesAfter) != 1 {
+		t.Fatalf("expected idempotent single acceptance for same terms version, got %d", len(acceptancesAfter))
+	}
+
 	all, err := sessions.ListSessionsByUserID(ctx, user.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 1 {
-		t.Fatal("reuse must not issue a second session")
+	if len(all) != 2 {
+		t.Fatalf("expected 2 sessions after second valid login, got %d", len(all))
 	}
 }
 
-func TestConsumeMagicLinkRollsBackTokenOnSessionConflict(t *testing.T) {
+func TestConsumeMagicLinkRollsBackTokenConfirmationAndAcceptanceOnSessionConflict(t *testing.T) {
 	ctx := t.Context()
 	sessions, db, _, user := setupSessionRepository(ctx, t)
+	createTestTermsVersion(ctx, t, db, "terms-v1", "v1", true)
 	existing := newSession(t, "existing-session", user.ID())
 	if err := sessions.CreateSession(ctx, existing, "existing-secret"); err != nil {
 		t.Fatal(err)
 	}
 	tokens := identitypg.NewLoginTokenRepository(identitypg.NewDAO(db))
+	usersRepo := identitypg.NewUserRepository(identitypg.NewDAO(db), testEmailProtector{})
+	termsRepo := identitypg.NewTermsVersionRepository(identitypg.NewDAO(db))
 	token := newLoginToken(t, "rollback-link", user.ID())
 	if err := tokens.Create(ctx, token, "link-secret"); err != nil {
 		t.Fatal(err)
@@ -95,6 +150,14 @@ func TestConsumeMagicLinkRollsBackTokenOnSessionConflict(t *testing.T) {
 	}
 	if restored.IsConsumed() {
 		t.Fatal("failed session creation must roll back consumption")
+	}
+	unconfirmedUser, err := usersRepo.FindUserByID(ctx, user.ID())
+	if err != nil || unconfirmedUser.IsConfirmed() {
+		t.Fatalf("rollback must leave user unconfirmed: %+v, err=%v", unconfirmedUser, err)
+	}
+	acceptances, err := termsRepo.ListAcceptancesByUserID(ctx, user.ID())
+	if err != nil || len(acceptances) != 0 {
+		t.Fatalf("rollback must leave zero acceptances: %+v, err=%v", acceptances, err)
 	}
 	all, err := sessions.ListSessionsByUserID(ctx, user.ID())
 	if err != nil {
@@ -116,6 +179,7 @@ func TestConsumeMagicLinkRollsBackTokenOnSessionConflict(t *testing.T) {
 func TestConsumeMagicLinkConcurrentConsumptionIssuesOneSession(t *testing.T) {
 	ctx := t.Context()
 	sessions, db, _, user := setupSessionRepository(ctx, t)
+	createTestTermsVersion(ctx, t, db, "terms-v1", "v1", true)
 	tokens := identitypg.NewLoginTokenRepository(identitypg.NewDAO(db))
 	token := newLoginToken(t, "concurrent-link", user.ID())
 	if err := tokens.Create(ctx, token, "link-secret"); err != nil {
@@ -144,15 +208,24 @@ func TestConsumeMagicLinkConcurrentConsumptionIssuesOneSession(t *testing.T) {
 	}
 }
 
-func TestConsumeMagicLinkRejectsExpiredAndMissingTokens(t *testing.T) {
+func TestConsumeMagicLinkRejectsExpiredInvalidatedAndMissingTokens(t *testing.T) {
 	ctx := t.Context()
 	sessions, db, _, user := setupSessionRepository(ctx, t)
+	createTestTermsVersion(ctx, t, db, "terms-v1", "v1", true)
 	tokens := identitypg.NewLoginTokenRepository(identitypg.NewDAO(db))
 	token := newLoginToken(t, "expired-link", user.ID())
 	if err := tokens.Create(ctx, token, "expired-secret"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec(ctx, "UPDATE login_tokens SET created_at = $2, expires_at = $3 WHERE id = $1", token.ID(), time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	otherUser := createTestUser(ctx, t, db, "invalidated-user", "invalidated@example.com")
+	invalidatedToken := newLoginToken(t, "invalidated-link", otherUser.ID())
+	if err := tokens.Create(ctx, invalidatedToken, "invalidated-secret"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tokens.InvalidatePendingByUserID(ctx, otherUser.ID(), time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	uc, err := commands.NewConsumeMagicLink(identitypg.NewUnitOfWork(db, testEmailProtector{}, nil, id.UUIDGenerator{}), cryptography.RandomTokenGenerator{}, id.UUIDGenerator{}, clock.SystemClock{}, time.Hour)
@@ -162,9 +235,13 @@ func TestConsumeMagicLinkRejectsExpiredAndMissingTokens(t *testing.T) {
 	for _, tt := range []struct {
 		secret string
 		want   error
-	}{{"expired-secret", domain.ErrLoginTokenExpired}, {"missing", application.ErrLoginTokenNotFound}} {
+	}{
+		{"expired-secret", domain.ErrLoginTokenExpired},
+		{"invalidated-secret", domain.ErrLoginTokenInvalidated},
+		{"missing", application.ErrLoginTokenNotFound},
+	} {
 		if got, err := uc.Execute(ctx, tt.secret, "", ""); got != nil || !errors.Is(err, tt.want) {
-			t.Fatalf("want %v, got %v", tt.want, err)
+			t.Fatalf("%s: want %v, got %v", tt.secret, tt.want, err)
 		}
 	}
 	all, err := sessions.ListSessionsByUserID(ctx, user.ID())

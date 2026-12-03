@@ -5,10 +5,12 @@ import (
 )
 
 type IdentityAccessUnitOfWorkRepositories struct {
-	Users          UserRepository
-	LoginTokens    LoginTokenRepository
-	Sessions       SessionRepository
-	EventPublisher MagicLinkEventPublisher
+	Users             UserRepository
+	LoginTokens       LoginTokenRepository
+	EmailChangeTokens EmailChangeTokenRepository
+	Sessions          SessionRepository
+	TermsVersions     TermsVersionRepository
+	EventPublisher    MagicLinkEventPublisher
 }
 
 type IdentityAccessUnitOfWork interface {

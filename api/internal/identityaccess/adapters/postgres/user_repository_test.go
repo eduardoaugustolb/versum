@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	dbexec "github.com/eduardoaugustolb/versum/api/internal/database"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/adapters/postgres"
@@ -47,6 +48,7 @@ type userRow struct {
 	lookupHMAC        []byte
 	encryptionVersion int
 	lookupVersion     int
+	confirmedAt       *time.Time
 }
 
 func (r userRow) Scan(destinations ...any) error {
@@ -55,6 +57,7 @@ func (r userRow) Scan(destinations ...any) error {
 	*destinations[2].(*[]byte) = r.lookupHMAC
 	*destinations[3].(*int) = r.encryptionVersion
 	*destinations[4].(*int) = r.lookupVersion
+	*destinations[5].(**time.Time) = r.confirmedAt
 	return nil
 }
 
@@ -276,5 +279,28 @@ func TestUserRepositoryDeleteUser(t *testing.T) {
 	if len(executor.execQuery) != 1 || !strings.Contains(executor.execQuery[0], "DELETE FROM users") {
 		t.Fatalf("expected a delete query, got %#v", executor.execQuery)
 	}
+}
 
+func TestUserRepositoryConfirmLockAndPurgeValidation(t *testing.T) {
+	repo := postgres.NewUserRepository(postgres.NewDAO(userRepositoryExecutor{row: errorRow{err: pgx.ErrNoRows}}), nil)
+	now := time.Now().UTC()
+
+	if err := repo.LockUserByID(t.Context(), ""); !errors.Is(err, domain.ErrInvalidUserID) {
+		t.Fatalf("expected ErrInvalidUserID, got %v", err)
+	}
+	if err := repo.LockUserByID(t.Context(), "missing"); !errors.Is(err, application.ErrUserNotFound) {
+		t.Fatalf("expected ErrUserNotFound, got %v", err)
+	}
+	if err := repo.ConfirmUser(t.Context(), "", now); !errors.Is(err, domain.ErrInvalidUserID) {
+		t.Fatalf("expected ErrInvalidUserID, got %v", err)
+	}
+	if err := repo.ConfirmUser(t.Context(), "user-1", time.Time{}); !errors.Is(err, domain.ErrInvalidUserConfirmedAt) {
+		t.Fatalf("expected ErrInvalidUserConfirmedAt, got %v", err)
+	}
+	if err := repo.ConfirmUser(t.Context(), "missing", now); !errors.Is(err, application.ErrUserNotFound) {
+		t.Fatalf("expected ErrUserNotFound, got %v", err)
+	}
+	if _, err := repo.PurgeAbandonedUnconfirmedUsers(t.Context(), now.Add(-time.Hour), now, 0); !errors.Is(err, application.ErrInvalidPurgeBatchSize) {
+		t.Fatalf("expected ErrInvalidPurgeBatchSize, got %v", err)
+	}
 }

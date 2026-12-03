@@ -39,7 +39,7 @@ func TestNilCacheDegradedMode(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/auth/magic-link", strings.NewReader(`{"email":"ana@example.com"}`))
+	request := httptest.NewRequest(http.MethodPost, "/auth/magic-link", strings.NewReader(`{"email":"ana@example.com","terms_version_id":"terms-v1"}`))
 	request.Header.Set("Content-Type", "application/json")
 	handler.ServeHTTP(rec, request)
 	if rec.Code != http.StatusServiceUnavailable {
@@ -103,7 +103,7 @@ func TestEmailRateLimitCacheFailureReturns503(t *testing.T) {
 	_, handler := identityAccessHandlerWithCache(t, flaky)
 
 	rec := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/auth/magic-link", strings.NewReader(`{"email":"ana@example.com"}`))
+	request := httptest.NewRequest(http.MethodPost, "/auth/magic-link", strings.NewReader(`{"email":"ana@example.com","terms_version_id":"terms-v1"}`))
 	request.Header.Set("Content-Type", "application/json")
 	handler.ServeHTTP(rec, request)
 	if rec.Code != http.StatusServiceUnavailable {

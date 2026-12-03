@@ -54,7 +54,7 @@ func (c *deliveryClock) Now() time.Time { return c.now }
 
 func TestMagicLinkHandlerDeliveryAndRetry(t *testing.T) {
 	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
-	token, _ := domain.NewLoginToken("token-1", "user-1", now.Add(15*time.Minute), now)
+	token, _ := domain.NewLoginToken("token-1", "user-1", "terms-v1", now.Add(15*time.Minute), now)
 	user, _ := domain.NewUser("user-1", "ana@example.com")
 	tokens := &tokenReader{token: token}
 	sendErr := errors.New("provider unavailable")
@@ -102,9 +102,9 @@ func TestMagicLinkHandlerRejectsOrSkipsUndeliverableEvents(t *testing.T) {
 	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 	lookupErr := errors.New("database unavailable")
 	for _, tt := range []struct {
-		name, owner, payload    string
-		consumed, expired       bool
-		tokenErr, userErr, want error
+		name, owner, payload         string
+		consumed, invalidated, expired bool
+		tokenErr, userErr, want      error
 	}{
 		{name: "empty payload fields", payload: `{}`, want: ErrInvalidMagicLinkEvent},
 		{name: "malformed json", payload: `{`, want: ErrInvalidMagicLinkEvent},
@@ -112,6 +112,7 @@ func TestMagicLinkHandlerRejectsOrSkipsUndeliverableEvents(t *testing.T) {
 		{name: "wrong owner", owner: "other", want: ErrInvalidMagicLinkEvent},
 		{name: "missing owner", owner: "-", want: ErrInvalidMagicLinkEvent},
 		{name: "consumed", consumed: true},
+		{name: "invalidated", invalidated: true},
 		{name: "expired at boundary", expired: true},
 		{name: "deleted token", tokenErr: identity.ErrLoginTokenNotFound},
 		{name: "deleted user", userErr: identity.ErrUserNotFound},
@@ -123,12 +124,16 @@ func TestMagicLinkHandlerRejectsOrSkipsUndeliverableEvents(t *testing.T) {
 			if tt.expired {
 				expiresAt = now
 			}
-			var consumedAt *time.Time
+			var consumedAt, invalidatedAt *time.Time
 			if tt.consumed {
 				at := now.Add(-time.Second)
 				consumedAt = &at
 			}
-			token, err := domain.RehydrateLoginToken("token-1", "user-1", expiresAt, consumedAt)
+			if tt.invalidated {
+				at := now.Add(-time.Second)
+				invalidatedAt = &at
+			}
+			token, err := domain.RehydrateLoginToken("token-1", "user-1", "terms-v1", expiresAt, consumedAt, invalidatedAt)
 			if err != nil {
 				t.Fatal(err)
 			}

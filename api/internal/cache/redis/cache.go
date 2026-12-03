@@ -2,6 +2,8 @@ package redis
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/eduardoaugustolb/versum/api/internal/cache"
@@ -21,6 +23,9 @@ func NewRedisCache(client *redis.Client) *RedisCache {
 func (r *RedisCache) Get(ctx context.Context, key string) ([]byte, error) {
 	val, err := r.client.Get(ctx, key).Result()
 	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return nil, fmt.Errorf("%w: %w", cache.ErrCacheMiss, err)
+		}
 		return nil, err
 	}
 	return []byte(val), nil

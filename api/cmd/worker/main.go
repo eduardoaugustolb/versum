@@ -41,7 +41,7 @@ func main() {
 
 func run(ctx context.Context) error {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return errors.New("cannot load environment file")
+		return errors.New("cannot load environment variables")
 	}
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
@@ -93,9 +93,24 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	handlers := map[domain.EventType]application.EventHandler{
+		domain.EventType(events.MagicLinkRequested): handler,
+	}
+	if emailChangeURL := strings.TrimSpace(os.Getenv("EMAIL_CHANGE_CONFIRM_URL")); emailChangeURL != "" {
+		emailChangeHandler, err := events.NewEmailChangeRequestedHandler(
+			sender,
+			identitypg.NewEmailChangeTokenRepository(identityDAO, emailProtector),
+			defaultClock,
+			emailChangeURL,
+		)
+		if err != nil {
+			return err
+		}
+		handlers[domain.EventType(events.EmailChangeRequested)] = emailChangeHandler
+	}
 	deliveryRepository := outboxpg.NewEventDeliveryRepository(outboxpg.NewDAO(db), payloadProtector, id.UUIDGenerator{})
 	processor, err := application.NewEventProcessor(deliveryRepository, defaultClock,
-		map[domain.EventType]application.EventHandler{domain.EventType(events.MagicLinkRequested): handler},
+		handlers,
 		application.EventProcessorOptions{
 			LeaseDuration: time.Minute,
 			HandleTimeout: 20 * time.Second,

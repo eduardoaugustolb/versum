@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	identityaccessPg "github.com/eduardoaugustolb/versum/api/internal/identityaccess/adapters/postgres"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application"
@@ -239,5 +240,84 @@ func TestCreateUser(t *testing.T) {
 				t.Errorf("expected error matching: %v, got: %v", tc.expectedError, err)
 			}
 		})
+	}
+}
+
+func TestUserRepositoryConfirmUserIsIdempotentAndPurgeRespectsActiveTokens(t *testing.T) {
+	ctx := t.Context()
+	dbExec, pool, err := setupPostgresDBExecutor(ctx, t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	dao := identityaccessPg.NewDAO(dbExec)
+	repo := identityaccessPg.NewUserRepository(dao, testEmailProtector{})
+	tokens := identityaccessPg.NewLoginTokenRepository(dao)
+	createTestTermsVersion(ctx, t, dbExec, "terms-v1", "v1", true)
+
+	confirmed := createTestUser(ctx, t, dbExec, "confirmed-user", "confirmed@example.com")
+	abandonedOld := createTestUser(ctx, t, dbExec, "abandoned-old", "abandoned@example.com")
+	pendingRecentToken := createTestUser(ctx, t, dbExec, "pending-active", "pending-active@example.com")
+
+	firstConfirm := time.Date(2026, time.January, 1, 10, 0, 0, 0, time.UTC)
+	secondConfirm := firstConfirm.Add(2 * time.Hour)
+	if err := repo.ConfirmUser(ctx, confirmed.ID(), firstConfirm); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ConfirmUser(ctx, confirmed.ID(), secondConfirm); err != nil {
+		t.Fatal(err)
+	}
+	gotConfirmed, err := repo.FindUserByID(ctx, confirmed.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmedAt, ok := gotConfirmed.ConfirmedAt()
+	if !ok || !confirmedAt.Equal(firstConfirm) {
+		t.Fatalf("expected original confirmedAt %v, got %v (ok=%v)", firstConfirm, confirmedAt, ok)
+	}
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	oldCreated := now.Add(-48 * time.Hour)
+	for _, id := range []string{confirmed.ID(), abandonedOld.ID(), pendingRecentToken.ID()} {
+		if err := dbExec.Exec(ctx, "UPDATE users SET created_at = $2 WHERE id = $1", id, oldCreated); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	expiredTok, err := domain.NewLoginToken("expired-tok", abandonedOld.ID(), "terms-v1", now.Add(time.Minute), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tokens.Create(ctx, expiredTok, "expired-secret"); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbExec.Exec(ctx, "UPDATE login_tokens SET created_at = $2, expires_at = $3 WHERE id = $1", expiredTok.ID(), now.Add(-2*time.Hour), now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	activeTok, err := domain.NewLoginToken("active-tok", pendingRecentToken.ID(), "terms-v1", now.Add(15*time.Minute), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tokens.Create(ctx, activeTok, "active-secret"); err != nil {
+		t.Fatal(err)
+	}
+
+	deleted, err := repo.PurgeAbandonedUnconfirmedUsers(ctx, now.Add(-24*time.Hour), now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 1 {
+		t.Fatalf("expected 1 purged abandoned user, got %d", deleted)
+	}
+	if _, err := repo.FindUserByID(ctx, abandonedOld.ID()); !errors.Is(err, application.ErrUserNotFound) {
+		t.Fatalf("expected abandoned user deleted, got %v", err)
+	}
+	if _, err := repo.FindUserByID(ctx, confirmed.ID()); err != nil {
+		t.Fatalf("confirmed user must be preserved: %v", err)
+	}
+	if _, err := repo.FindUserByID(ctx, pendingRecentToken.ID()); err != nil {
+		t.Fatalf("unconfirmed user with active token must be preserved: %v", err)
 	}
 }

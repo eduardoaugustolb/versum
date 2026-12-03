@@ -3,59 +3,43 @@ package middleware
 import (
 	"context"
 	"log/slog"
-	"net"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/eduardoaugustolb/versum/api/internal/cache"
 )
 
-type RateLimit struct {
+type rateLimit struct {
 	generateID func(r *http.Request) string
 	window     time.Duration
 	limit      int
 	cache      cache.Cache
 	canSkip    bool
+	ipResolver ClientIPResolver
 }
 
-func NewRateLimit(generateID func(r *http.Request) string, window time.Duration, limit int, cache cache.Cache, canSkip bool) *RateLimit {
+func NewRateLimit(generateID func(r *http.Request) string, window time.Duration, limit int, cache cache.Cache, canSkip bool, trustedProxies ...netip.Prefix) *rateLimit {
 	if cache == nil {
 		slog.Warn("rate limit cache not configured, limited requests will fail unless canSkip is set")
 	}
-	return &RateLimit{
+	return &rateLimit{
 		generateID: generateID,
 		window:     window,
 		limit:      limit,
 		cache:      cache,
 		canSkip:    canSkip,
+		ipResolver: NewClientIPResolver(trustedProxies),
 	}
 }
 
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
-		return host
-	}
-	return r.RemoteAddr
-}
-
-func (r *RateLimit) Allow(ctx context.Context, key string) (bool, error) {
-	if r == nil {
-		return cache.AllowWithinWindow(ctx, nil, key, 0, 0)
-	}
+func (r *rateLimit) Allow(ctx context.Context, key string) (bool, error) {
 	return cache.AllowWithinWindow(ctx, r.cache, key, r.window, r.limit)
 }
 
-func (r *RateLimit) Execute(handler http.Handler) http.Handler {
+func (r *rateLimit) Execute(handler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		// Nil receiver is a wiring bug (NewRateLimit never returns nil),
-		// so canSkip is unknowable — always fail closed.
-		if r == nil {
-			slog.ErrorContext(req.Context(), "rate limit middleware not configured")
-			http.Error(w, "service unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		key := r.generateID(req) + ":ratelimit:" + clientIP(req)
+		key := r.generateID(req) + ":ratelimit:" + r.ipResolver.Resolve(req)
 		allowed, err := r.Allow(req.Context(), key)
 		if err != nil && r.canSkip {
 			handler.ServeHTTP(w, req)
@@ -63,7 +47,7 @@ func (r *RateLimit) Execute(handler http.Handler) http.Handler {
 		}
 
 		if err != nil {
-			slog.ErrorContext(req.Context(), "failed to allow rate limit", "error", err)
+			slog.ErrorContext(req.Context(), "rate limit check failed", "code", "rate_limit_unavailable")
 			http.Error(w, "service unavailable", http.StatusServiceUnavailable)
 			return
 		}

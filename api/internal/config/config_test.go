@@ -3,6 +3,7 @@ package config_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/eduardoaugustolb/versum/api/internal/config"
 )
@@ -304,5 +305,63 @@ func TestLoadRejectsInvalidPreviousLookupKeys(t *testing.T) {
 	}))
 	if !errors.Is(err, config.ErrInvalidPreviousLookupKeys) {
 		t.Fatalf("expected invalid previous lookup keys, got %v", err)
+	}
+}
+
+func TestLoadSecurityAndSessionOptions(t *testing.T) {
+	cfg, err := config.Load(testLookup(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RateLimitHMACKeyVersion != 1 || len(cfg.RateLimitHMACKey) != 32 {
+		t.Fatalf("expected derived rate limit HMAC key, got v%d len=%d", cfg.RateLimitHMACKeyVersion, len(cfg.RateLimitHMACKey))
+	}
+	if cfg.SessionCookieSecure {
+		t.Fatal("development default cookie secure should be false")
+	}
+	if cfg.SessionTTL != 7*24*time.Hour {
+		t.Fatalf("expected 7d default SessionTTL, got %v", cfg.SessionTTL)
+	}
+
+	prodCfg, err := config.Load(testLookup(map[string]string{
+		"ENVIRONMENT":                     "production",
+		config.DefaultRateLimitHMACKey:     "rate-limit-secret-key-v2",
+		config.DefaultRateLimitHMACVersion: "2",
+		config.DefaultPreviousRateLimitKeys: `{"1":"rate-limit-secret-key-v1"}`,
+		"ALLOWED_ORIGINS":                 "https://App.Example.com, http://localhost:3000",
+		"TRUSTED_PROXIES":                 "127.0.0.1, 10.0.0.0/8",
+		"SESSION_COOKIE_DOMAIN":           "app.example.com",
+		"SESSION_TTL":                     "12h",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !prodCfg.SessionCookieSecure || prodCfg.SessionCookieDomain != "app.example.com" || prodCfg.SessionTTL != 12*time.Hour {
+		t.Fatalf("unexpected cookie/session config: %+v", prodCfg)
+	}
+	if prodCfg.RateLimitHMACKeyVersion != 2 || len(prodCfg.RateLimitHMACKeys) != 2 {
+		t.Fatalf("unexpected rate limit HMAC keys: %+v", prodCfg.RateLimitHMACKeys)
+	}
+	if len(prodCfg.AllowedOrigins) != 2 || prodCfg.AllowedOrigins[0] != "https://app.example.com" || prodCfg.AllowedOrigins[1] != "http://localhost:3000" {
+		t.Fatalf("unexpected allowed origins: %#v", prodCfg.AllowedOrigins)
+	}
+	if len(prodCfg.TrustedProxies) != 2 || prodCfg.TrustedProxies[0].String() != "127.0.0.1/32" || prodCfg.TrustedProxies[1].String() != "10.0.0.0/8" {
+		t.Fatalf("unexpected trusted proxies: %#v", prodCfg.TrustedProxies)
+	}
+
+	for name, overrides := range map[string]map[string]string{
+		"short hmac key":         {config.DefaultRateLimitHMACKey: "short"},
+		"invalid hmac version":   {config.DefaultRateLimitHMACKey: "0123456789abcdef", config.DefaultRateLimitHMACVersion: "0"},
+		"invalid prev hmac keys": {config.DefaultRateLimitHMACKey: "0123456789abcdef", config.DefaultPreviousRateLimitKeys: `{"1":"0123456789abcdef"}`},
+		"origin with path":       {"ALLOWED_ORIGINS": "https://app.example.com/path"},
+		"invalid proxy":          {"TRUSTED_PROXIES": "not-an-ip"},
+		"invalid cookie secure":  {"SESSION_COOKIE_SECURE": "maybe"},
+		"invalid session ttl":    {"SESSION_TTL": "0s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := config.Load(testLookup(overrides)); err == nil {
+				t.Fatalf("expected config error for %s", name)
+			}
+		})
 	}
 }

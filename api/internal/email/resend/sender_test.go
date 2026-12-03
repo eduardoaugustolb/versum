@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestSendHTTPContract(t *testing.T) {
 				if status == http.StatusOK {
 					_, _ = w.Write([]byte(`{"id":"message-1"}`))
 				} else {
-					_, _ = w.Write([]byte(`{"name":"validation_error","message":"rejected"}`))
+					_, _ = w.Write([]byte(`{"name":"validation_error","message":"rejected for to@example.com secret-token-leak"}`))
 				}
 			}))
 			defer server.Close()
@@ -50,6 +51,14 @@ func TestSendHTTPContract(t *testing.T) {
 			err := sender.Send(t.Context(), email.SendRequest{To: "to@example.com", Subject: "subject", HTML: "<p>hello</p>", Text: "hello", IdempotencyKey: "event-1"})
 			if (err == nil) != (status == http.StatusOK) {
 				t.Fatalf("status %d: %v", status, err)
+			}
+			if err != nil {
+				if !errors.Is(err, ErrEmailDeliveryFailed) {
+					t.Fatalf("expected ErrEmailDeliveryFailed, got %v", err)
+				}
+				if strings.Contains(err.Error(), "to@example.com") || strings.Contains(err.Error(), "secret-token-leak") {
+					t.Fatalf("provider error leaked sensitive detail: %v", err)
+				}
 			}
 			if calls.Load() != 1 {
 				t.Fatalf("requests = %d, want 1", calls.Load())

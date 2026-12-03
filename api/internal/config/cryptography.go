@@ -7,6 +7,9 @@ const (
 	DefaultLookupSecretKey         = "LOOKUP_SECRET_KEY"
 	DefaultLookupSecretVersion     = "LOOKUP_SECRET_VERSION"
 	DefaultPreviousLookupKeys      = "LOOKUP_SECRET_PREVIOUS_KEYS"
+	DefaultRateLimitHMACKey        = "RATE_LIMIT_HMAC_KEY"
+	DefaultRateLimitHMACVersion    = "RATE_LIMIT_HMAC_KEY_VERSION"
+	DefaultPreviousRateLimitKeys   = "RATE_LIMIT_HMAC_PREVIOUS_KEYS"
 	MaxLookupKeyVersions           = 32767
 	MaxEncryptionSecretKeyVersions = 32767
 )

@@ -26,6 +26,7 @@ func setupLoginTokenRepository(ctx context.Context, t *testing.T) (*identityacce
 		t.Fatal(err)
 	}
 	user := createTestUser(ctx, t, db, "token-user", "token-user@example.com")
+	createTestTermsVersion(ctx, t, db, "terms-v1", "v1", true)
 	t.Cleanup(func() { _ = db.Exec(context.Background(), "DELETE FROM users WHERE id = $1", user.ID()) })
 	return identityaccesspg.NewLoginTokenRepository(identityaccesspg.NewDAO(db)), db, pool, user
 }
@@ -33,14 +34,14 @@ func setupLoginTokenRepository(ctx context.Context, t *testing.T) (*identityacce
 func newLoginToken(t *testing.T, id string, userID string) *domain.LoginToken {
 	t.Helper()
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	token, err := domain.NewLoginToken(id, userID, now.Add(time.Hour), now)
+	token, err := domain.NewLoginToken(id, userID, "terms-v1", now.Add(time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return token
 }
 
-func TestLoginTokenRepositoryCreatesFindsAndConsumes(t *testing.T) {
+func TestLoginTokenRepositoryCreatesFindsConsumesAndInvalidates(t *testing.T) {
 	ctx := t.Context()
 	repo, db, _, user := setupLoginTokenRepository(ctx, t)
 	want := newLoginToken(t, "token-1", user.ID())
@@ -48,18 +49,19 @@ func TestLoginTokenRepositoryCreatesFindsAndConsumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	var storedHash []byte
-	if err := db.QueryRow(ctx, "SELECT token_hash FROM login_tokens WHERE id = $1", want.ID()).Scan(&storedHash); err != nil {
+	var storedTermsID string
+	if err := db.QueryRow(ctx, "SELECT token_hash, terms_version_id FROM login_tokens WHERE id = $1", want.ID()).Scan(&storedHash, &storedTermsID); err != nil {
 		t.Fatal(err)
 	}
 	expectedHash := sha256.Sum256([]byte("secret"))
-	if !bytes.Equal(storedHash, expectedHash[:]) {
-		t.Fatal("database must contain only the secret digest")
+	if !bytes.Equal(storedHash, expectedHash[:]) || storedTermsID != "terms-v1" {
+		t.Fatal("database must contain only the secret digest and terms_version_id")
 	}
 	got, err := repo.FindByID(ctx, want.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID() != want.ID() || got.UserID() != want.UserID() || !got.ExpiresAt().Equal(want.ExpiresAt()) {
+	if got.ID() != want.ID() || got.UserID() != want.UserID() || got.TermsVersionID() != "terms-v1" || !got.ExpiresAt().Equal(want.ExpiresAt()) {
 		t.Fatalf("unexpected login token: %+v", got)
 	}
 	byHash, err := repo.FindByToken(ctx, "secret")
@@ -83,6 +85,38 @@ func TestLoginTokenRepositoryCreatesFindsAndConsumes(t *testing.T) {
 	at, ok := consumed.ConsumedAt()
 	if !ok || !at.Equal(consumedAt) {
 		t.Fatalf("expected consumed_at %v, got %v (present: %t)", consumedAt, at, ok)
+	}
+
+	pending := newLoginToken(t, "token-pending", user.ID())
+	if err := repo.Create(ctx, pending, "pending-secret"); err != nil {
+		t.Fatal(err)
+	}
+	invAt := time.Now().UTC().Truncate(time.Microsecond)
+	if err := repo.InvalidatePendingByUserID(ctx, user.ID(), invAt); err != nil {
+		t.Fatal(err)
+	}
+	reloadedPending, err := repo.FindByID(ctx, pending.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reloadedPending.IsInvalidated() {
+		t.Fatal("expected pending token to be invalidated")
+	}
+	if err := reloadedPending.Consume(invAt.Add(time.Second)); !errors.Is(err, domain.ErrLoginTokenInvalidated) {
+		t.Fatalf("expected ErrLoginTokenInvalidated in domain, got %v", err)
+	}
+	// Simulate concurrent Save against an invalidated token.
+	forcedConsume, err := domain.RehydrateLoginToken(pending.ID(), pending.UserID(), pending.TermsVersionID(), pending.ExpiresAt(), &invAt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Save(ctx, forcedConsume); !errors.Is(err, domain.ErrLoginTokenInvalidated) {
+		t.Fatalf("expected ErrLoginTokenInvalidated on Save, got %v", err)
+	}
+	// Already-consumed token must remain untouched by InvalidatePendingByUserID.
+	reloadedConsumed, err := repo.FindByID(ctx, want.ID())
+	if err != nil || reloadedConsumed.IsInvalidated() || !reloadedConsumed.IsConsumed() {
+		t.Fatalf("consumed token altered by invalidation: %+v, err=%v", reloadedConsumed, err)
 	}
 }
 

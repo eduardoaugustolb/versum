@@ -20,6 +20,7 @@ type SessionDAO interface {
 	SessionByHash(ctx context.Context, hash []byte) (SessionRecord, error)
 	RevokeSession(ctx context.Context, id string, at time.Time) error
 	RevokeAllSessions(ctx context.Context, userID string, at time.Time) error
+	PurgeTerminalSessions(ctx context.Context, terminalBefore time.Time, limit int) (int64, error)
 	LockUser(ctx context.Context, userID string) error
 	RotateSession(ctx context.Context, id string, revokedAt, lastUsedAt time.Time, replacement string) error
 	RevokeSessionFamily(ctx context.Context, userID, familyID string, at time.Time) error
@@ -204,4 +205,15 @@ func (r *SessionRepository) SaveUsage(ctx context.Context, session *domain.Sessi
 		return fmt.Errorf("saving session usage: %w", err)
 	}
 	return nil
+}
+
+func (r *SessionRepository) PurgeTerminalSessions(ctx context.Context, terminalBefore time.Time, limit int) (int64, error) {
+	if limit <= 0 {
+		return 0, application.ErrInvalidPurgeBatchSize
+	}
+	deleted, err := r.dao.PurgeTerminalSessions(ctx, terminalBefore.UTC(), limit)
+	if err != nil {
+		return 0, fmt.Errorf("purging terminal sessions: %w", err)
+	}
+	return deleted, nil
 }

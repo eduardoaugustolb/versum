@@ -20,4 +20,5 @@ type SessionRepository interface {
 	ListSessionsByUserID(ctx context.Context, userID string) ([]domain.Session, error)
 	RevokeSession(ctx context.Context, sessionID string, revokedAt *time.Time) error
 	RevokeAllSessions(ctx context.Context, userID string, revokedAt *time.Time) error
+	PurgeTerminalSessions(ctx context.Context, terminalBefore time.Time, limit int) (int64, error)
 }

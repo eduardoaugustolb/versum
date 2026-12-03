@@ -24,7 +24,7 @@ func TestIdentityAccessTimesAreStoredInUTC(t *testing.T) {
 		t.Fatalf("expected UTC session revocation, got %s", revokedAt.Location())
 	}
 
-	token, err := domain.NewLoginToken("token-1", "user-1", expiresAt, now)
+	token, err := domain.NewLoginToken("token-1", "user-1", "terms-v1", expiresAt, now)
 	if err != nil {
 		t.Fatal(err)
 	}

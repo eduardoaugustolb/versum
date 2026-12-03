@@ -26,8 +26,18 @@ func (a *Adapter) Post(pattern string, handler http.HandlerFunc) {
 	a.router.Post(pattern, handler)
 }
 
+func (a *Adapter) Delete(pattern string, handler http.HandlerFunc) {
+	a.router.Delete(pattern, handler)
+}
+
 func (a *Adapter) Use(middlewares ...func(http.Handler) http.Handler) {
 	a.router.Use(middlewares...)
+}
+
+func (a *Adapter) Group(fn func(routing.Router)) {
+	a.router.Group(func(child chi.Router) {
+		fn(&Adapter{router: child})
+	})
 }
 
 func (a *Adapter) Route(pattern string, fn func(routing.Router)) {

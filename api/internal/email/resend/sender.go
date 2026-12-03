@@ -2,10 +2,14 @@ package resend
 
 import (
 	"context"
+	"errors"
+	"net/url"
 
 	"github.com/eduardoaugustolb/versum/api/internal/email"
 	"github.com/resend/resend-go/v4"
 )
+
+var ErrEmailDeliveryFailed = errors.New("email delivery failed")
 
 type ResendSender struct {
 	from   string
@@ -21,6 +25,19 @@ func NewResendSender(apiKey, from string) *ResendSender {
 	}
 }
 
+func NewResendSenderWithBaseURL(apiKey, from, baseURL string) (*ResendSender, error) {
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	client := resend.NewClient(apiKey)
+	client.BaseURL = parsed
+	return &ResendSender{
+		client: client,
+		from:   from,
+	}, nil
+}
+
 func (s *ResendSender) Send(ctx context.Context, req email.SendRequest) error {
 	params := &resend.SendEmailRequest{
 		From:    s.from,
@@ -34,7 +51,16 @@ func (s *ResendSender) Send(ctx context.Context, req email.SendRequest) error {
 	}
 
 	if _, err := s.client.Emails.SendWithOptions(ctx, params, options); err != nil {
-		return err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, context.Canceled) {
+			return context.Canceled
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return context.DeadlineExceeded
+		}
+		return ErrEmailDeliveryFailed
 	}
 
 	return nil

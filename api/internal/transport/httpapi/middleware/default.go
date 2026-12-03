@@ -3,6 +3,7 @@ package middleware
 
 import (
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/eduardoaugustolb/versum/api/internal/cache"
@@ -11,8 +12,8 @@ import (
 )
 
 // ApplyDefault registers infrastructure middleware shared by every endpoint.
-func ApplyDefault(router routing.Router, cacheStore cache.Cache) {
+func ApplyDefault(router routing.Router, cacheStore cache.Cache, trustedProxies ...netip.Prefix) {
 	router.Use(chimiddleware.RequestID)
 	router.Use(chimiddleware.Recoverer)
-	router.Use(NewRateLimit(func(_ *http.Request) string { return "global" }, time.Minute, 50, cacheStore, true).Execute)
+	router.Use(NewRateLimit(func(_ *http.Request) string { return "global" }, time.Minute, 50, cacheStore, true, trustedProxies...).Execute)
 }

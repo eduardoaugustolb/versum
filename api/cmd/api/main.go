@@ -27,6 +27,7 @@ import (
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/policy"
 	outboxcryptography "github.com/eduardoaugustolb/versum/api/internal/outboxevent/adapters/cryptography"
 	"github.com/eduardoaugustolb/versum/api/internal/transport/httpapi"
+	identityhttp "github.com/eduardoaugustolb/versum/api/internal/transport/httpapi/identityaccess"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/redis/go-redis/v9"
@@ -34,8 +35,8 @@ import (
 
 func main() {
 	err := godotenv.Load()
-	if err != nil {
-		slog.Error("error loading .env file")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Error("error loading environment variables")
 		os.Exit(1)
 	}
 	cfg, err := config.Load(os.Getenv)
@@ -63,32 +64,68 @@ func main() {
 
 	catalogRepo := catalogpostgres.NewDAO(dbExecutor)
 
-	keyring := keyring.NewKeyRingStatic(cfg)
-	emailProtector := identitycryptography.NewAESGCMEmailProtector(keyring)
-	payloadProtector := outboxcryptography.NewAESGCMPayloadProtector(keyring)
+	keyRing := keyring.NewKeyRingStatic(cfg)
+	emailProtector := identitycryptography.NewAESGCMEmailProtector(keyRing)
+	payloadProtector := outboxcryptography.NewAESGCMPayloadProtector(keyRing)
 
 	randomTokenGenerator := identitycryptography.RandomTokenGenerator{}
-
 	uuidGenerator := id.UUIDGenerator{}
-
 	defaultClock := clock.SystemClock{}
 
 	magicLinkPolicy := policy.MagicLinkPolicy{}
 	magicLinkPolicy.ApplyDefaults()
 
-	indentityAccessUnitOfWork := identityaccessPg.NewUnitOfWork(dbExecutor, emailProtector, payloadProtector, uuidGenerator)
+	identityAccessUOW := identityaccessPg.NewUnitOfWork(dbExecutor, emailProtector, payloadProtector, uuidGenerator)
+
+	hmacKeys := []identitycache.RateLimitHMACKey{
+		{Version: cfg.RateLimitHMACKeyVersion, Secret: cfg.RateLimitHMACKey},
+	}
+	for ver, secret := range cfg.RateLimitHMACKeys {
+		if ver == cfg.RateLimitHMACKeyVersion {
+			continue
+		}
+		hmacKeys = append(hmacKeys, identitycache.RateLimitHMACKey{Version: ver, Secret: secret})
+	}
+	emailLimiter, err := identitycache.NewEmailRequestLimiter(redisCacheClient, hmacKeys...)
+	if err != nil {
+		slog.Error("failed to create email rate limiter", "error", err)
+		os.Exit(1)
+	}
 
 	requestMagicLink, err := commands.NewRequestMagicLink(
-		indentityAccessUnitOfWork,
+		identityAccessUOW,
 		randomTokenGenerator,
 		uuidGenerator,
 		defaultClock,
 		magicLinkPolicy,
-		identitycache.NewEmailRequestLimiter(redisCacheClient),
+		emailLimiter,
 	)
-
 	if err != nil {
 		slog.Error("failed to create request magic link", "error", err)
+		os.Exit(1)
+	}
+
+	consumeMagicLink, err := commands.NewConsumeMagicLink(
+		identityAccessUOW,
+		randomTokenGenerator,
+		uuidGenerator,
+		defaultClock,
+		cfg.SessionTTL,
+	)
+	if err != nil {
+		slog.Error("failed to create consume magic link", "error", err)
+		os.Exit(1)
+	}
+
+	requestEmailChange, err := commands.NewRequestEmailChange(
+		identityAccessUOW,
+		randomTokenGenerator,
+		uuidGenerator,
+		defaultClock,
+		magicLinkPolicy.TTL,
+	)
+	if err != nil {
+		slog.Error("failed to create request email change", "error", err)
 		os.Exit(1)
 	}
 
@@ -98,9 +135,28 @@ func main() {
 			ListBooks:  queries.NewListBooks(catalogRepo),
 			GetChapter: queries.NewGetChapter(catalogRepo),
 		},
+		TrustedProxies: cfg.TrustedProxies,
 		IdentityAccess: httpapi.IdentityAccessDependencies{
-			RequestMagicLink: requestMagicLink,
-			Cache:            redisCacheClient,
+			RequestMagicLink:    requestMagicLink,
+			ConsumeMagicLink:    consumeMagicLink,
+			AuthenticateSession: commands.NewAuthenticateSession(identityAccessUOW, defaultClock),
+			RotateSession:       commands.NewRotateSession(identityAccessUOW, randomTokenGenerator, uuidGenerator, defaultClock),
+			ListSessions:        commands.NewListSessions(identityAccessUOW, defaultClock),
+			RevokeSessionByID:   commands.NewRevokeSessionByID(identityAccessUOW, defaultClock),
+			RevokeSessionFamily: commands.NewRevokeSessionFamily(identityAccessUOW, defaultClock),
+			RevokeAllSessions:   commands.NewRevokeAllSessions(identityAccessUOW, defaultClock),
+			ExportAccountData:   commands.NewExportAccountData(identityAccessUOW, defaultClock),
+			RequestEmailChange:  requestEmailChange,
+			ConfirmEmailChange:  commands.NewConfirmEmailChange(identityAccessUOW, defaultClock),
+			DeleteUser:          commands.NewDeleteUser(identityAccessUOW, defaultClock),
+			Cache:               redisCacheClient,
+			Clock:               defaultClock,
+			TrustedProxies:      cfg.TrustedProxies,
+			AllowedOrigins:      cfg.AllowedOrigins,
+			SessionCookie: identityhttp.SessionCookieConfig{
+				Domain: cfg.SessionCookieDomain,
+				Secure: cfg.SessionCookieSecure,
+			},
 		},
 		Cache: redisCacheClient,
 	})

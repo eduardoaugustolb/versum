@@ -17,6 +17,13 @@ var (
 	ErrInvalidLookupKey              = errors.New("invalid lookup key: must be at least 16 bytes")
 	ErrInvalidLookupKeyVersion       = errors.New("invalid lookup key version: must be a positive integer")
 	ErrInvalidPreviousLookupKeys     = errors.New("invalid previous lookup keys")
+	ErrInvalidRateLimitHMACKey       = errors.New("invalid rate limit hmac key: must be at least 16 bytes")
+	ErrInvalidRateLimitHMACVersion   = errors.New("invalid rate limit hmac key version: must be a positive integer")
+	ErrInvalidPreviousRateLimitKeys  = errors.New("invalid previous rate limit hmac keys")
+	ErrInvalidAllowedOrigins         = errors.New("invalid allowed origins")
+	ErrInvalidTrustedProxies         = errors.New("invalid trusted proxies")
+	ErrInvalidSessionCookieSecure    = errors.New("invalid session cookie secure")
+	ErrInvalidSessionTTL             = errors.New("invalid session ttl")
 
 	// Deprecated: use ErrLookupSecretNotSet.
 	ErrLookupSecretVersionNotSet = ErrLookupSecretNotSet

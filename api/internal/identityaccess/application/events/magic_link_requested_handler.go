@@ -69,7 +69,7 @@ func (h *MagicLinkRequestedHandler) Handle(ctx context.Context, event *domain.Ev
 	if loginToken == nil || loginToken.ID() != payload.LoginTokenID || loginToken.UserID() != event.UserID() {
 		return ErrInvalidMagicLinkEvent
 	}
-	if loginToken.IsConsumed() || loginToken.IsExpired(h.clock.Now()) {
+	if loginToken.IsConsumed() || loginToken.IsInvalidated() || loginToken.IsExpired(h.clock.Now()) {
 		return nil
 	}
 

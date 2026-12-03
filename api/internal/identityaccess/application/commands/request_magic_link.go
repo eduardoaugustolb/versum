@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/eduardoaugustolb/versum/api/internal/clock"
-	"github.com/eduardoaugustolb/versum/api/internal/id"
+	ids "github.com/eduardoaugustolb/versum/api/internal/id"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/policy"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/domain"
@@ -14,9 +15,9 @@ import (
 
 type RequestMagicLink struct {
 	limiter         application.EmailRequestLimiter
-	unitOfwork      application.IdentityAccessUnitOfWork
+	unitOfWork      application.IdentityAccessUnitOfWork
 	tokenGenerator  application.LoginTokenGenerator
-	idGenerator     id.Generator
+	idGenerator     ids.Generator
 	clock           clock.Clock
 	magicLinkPolicy policy.MagicLinkPolicy
 }
@@ -24,7 +25,7 @@ type RequestMagicLink struct {
 func NewRequestMagicLink(
 	unitOfWork application.IdentityAccessUnitOfWork,
 	tokenGenerator application.LoginTokenGenerator,
-	idGenerator id.Generator,
+	idGenerator ids.Generator,
 	clock clock.Clock,
 	magicLinkPolicy policy.MagicLinkPolicy,
 	limiter application.EmailRequestLimiter,
@@ -37,7 +38,7 @@ func NewRequestMagicLink(
 	}
 	return &RequestMagicLink{
 		limiter:         limiter,
-		unitOfwork:      unitOfWork,
+		unitOfWork:      unitOfWork,
 		tokenGenerator:  tokenGenerator,
 		idGenerator:     idGenerator,
 		clock:           clock,
@@ -45,9 +46,10 @@ func NewRequestMagicLink(
 	}, nil
 }
 
-func (uc *RequestMagicLink) Execute(ctx context.Context, email domain.Email) error {
-	if _, err := domain.ParseEmail(email.String()); err != nil {
-		return err
+func (uc *RequestMagicLink) Execute(ctx context.Context, email domain.Email, termsVersionID string) error {
+	termsVersionID = strings.TrimSpace(termsVersionID)
+	if termsVersionID == "" {
+		return domain.ErrInvalidTermsVersionID
 	}
 	allowed, err := uc.limiter.Allow(ctx, email)
 	if err != nil {
@@ -56,12 +58,20 @@ func (uc *RequestMagicLink) Execute(ctx context.Context, email domain.Email) err
 	if !allowed {
 		return application.ErrEmailRateLimitExceeded
 	}
-	return uc.unitOfwork.WithinTransaction(ctx, func(repositories application.IdentityAccessUnitOfWorkRepositories) error {
-		return uc.execute(ctx, email, repositories)
+	return uc.unitOfWork.WithinTransaction(ctx, func(repositories application.IdentityAccessUnitOfWorkRepositories) error {
+		return uc.execute(ctx, email, termsVersionID, repositories)
 	})
 }
 
-func (uc *RequestMagicLink) execute(ctx context.Context, email domain.Email, repositories application.IdentityAccessUnitOfWorkRepositories) error {
+func (uc *RequestMagicLink) execute(ctx context.Context, email domain.Email, termsVersionID string, repositories application.IdentityAccessUnitOfWorkRepositories) error {
+	terms, err := repositories.TermsVersions.FindByID(ctx, termsVersionID)
+	if err != nil {
+		return fmt.Errorf("finding terms version: %w", err)
+	}
+	if !terms.IsActive() {
+		return application.ErrTermsVersionInactive
+	}
+
 	userID := uc.idGenerator.Generate()
 	user, err := domain.NewUser(userID, email.String())
 	if err != nil {
@@ -83,21 +93,28 @@ func (uc *RequestMagicLink) execute(ctx context.Context, email domain.Email, rep
 		}
 	}
 
+	if err := repositories.Users.LockUserByID(ctx, user.ID()); err != nil {
+		return fmt.Errorf("locking user: %w", err)
+	}
+
+	now := uc.clock.Now().UTC()
+	if err := repositories.LoginTokens.InvalidatePendingByUserID(ctx, user.ID(), now); err != nil {
+		return fmt.Errorf("invalidating previous login tokens: %w", err)
+	}
+
 	loginTokenRaw, err := uc.tokenGenerator.GenerateLoginToken()
 	if err != nil {
 		return fmt.Errorf("generating login token: %w", err)
 	}
 
-	id := uc.idGenerator.Generate()
-	now := uc.clock.Now().UTC()
-
+	tokenID := uc.idGenerator.Generate()
 	loginToken, err := domain.NewLoginToken(
-		id,
+		tokenID,
 		user.ID(),
+		terms.ID(),
 		now.Add(uc.magicLinkPolicy.TTL),
 		now,
 	)
-
 	if err != nil {
 		return fmt.Errorf("creating login token: %w", err)
 	}

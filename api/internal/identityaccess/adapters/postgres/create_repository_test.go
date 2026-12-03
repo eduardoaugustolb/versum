@@ -16,7 +16,7 @@ const uniqueViolationCode = "23505"
 
 func TestLoginTokenRepositoryTranslatesUniqueViolationOnCreate(t *testing.T) {
 	now := time.Now()
-	token, err := domain.NewLoginToken("token-1", "user-1", now.Add(time.Hour), now)
+	token, err := domain.NewLoginToken("token-1", "user-1", "terms-v1", now.Add(time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,8 @@ func NewConsumeMagicLink(uow application.IdentityAccessUnitOfWork, secrets appli
 	return &ConsumeMagicLink{unitOfWork: uow, secretGenerator: secrets, idGenerator: ids, clock: clock, sessionTTL: sessionTTL}, nil
 }
 
-// Execute consumes a single-use link and issues an independent session family.
+// Execute consumes a single-use link, confirms provisional accounts, binds the
+// requested terms acceptance, and issues an independent session family.
 // The bearer credential is returned only after the transaction commits.
 func (uc *ConsumeMagicLink) Execute(ctx context.Context, token string, ipAddress, userAgent string) (*IssuedSession, error) {
 	if token == "" {
@@ -35,6 +36,14 @@ func (uc *ConsumeMagicLink) Execute(ctx context.Context, token string, ipAddress
 	var result *IssuedSession
 	err := uc.unitOfWork.WithinTransaction(ctx, func(repos application.IdentityAccessUnitOfWorkRepositories) error {
 		loginToken, err := repos.LoginTokens.FindByToken(ctx, token)
+		if err != nil {
+			return fmt.Errorf("finding login token: %w", err)
+		}
+		if err := repos.Users.LockUserByID(ctx, loginToken.UserID()); err != nil {
+			return fmt.Errorf("locking user: %w", err)
+		}
+		// Re-read under the user lock so concurrent invalidation or consumption is visible.
+		loginToken, err = repos.LoginTokens.FindByID(ctx, loginToken.ID())
 		if err != nil {
 			return fmt.Errorf("finding login token: %w", err)
 		}
@@ -57,6 +66,12 @@ func (uc *ConsumeMagicLink) Execute(ctx context.Context, token string, ipAddress
 		}
 		if err := repos.LoginTokens.Save(ctx, loginToken); err != nil {
 			return fmt.Errorf("consuming login token: %w", err)
+		}
+		if err := repos.Users.ConfirmUser(ctx, loginToken.UserID(), now); err != nil {
+			return fmt.Errorf("confirming user: %w", err)
+		}
+		if err := repos.TermsVersions.RecordAcceptance(ctx, loginToken.UserID(), loginToken.TermsVersionID(), now); err != nil {
+			return fmt.Errorf("recording terms acceptance: %w", err)
 		}
 		if err := repos.Sessions.CreateSession(ctx, session, secret); err != nil {
 			return fmt.Errorf("creating session: %w", err)

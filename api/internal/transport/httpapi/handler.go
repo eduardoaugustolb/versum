@@ -15,12 +15,15 @@ import (
 func NewHandler(deps Dependencies) http.Handler {
 	router := chiadapter.New()
 
-	middleware.ApplyDefault(router, deps.Cache)
+	middleware.ApplyDefault(router, deps.Cache, deps.TrustedProxies...)
 
 	healthhttp.RegisterRoutes(router, deps.Health)
 	cataloghttp.RegisterRoutes(router, deps.Catalog)
 	if deps.IdentityAccess.Cache == nil {
 		deps.IdentityAccess.Cache = deps.Cache
+	}
+	if len(deps.IdentityAccess.TrustedProxies) == 0 && len(deps.TrustedProxies) > 0 {
+		deps.IdentityAccess.TrustedProxies = deps.TrustedProxies
 	}
 	identityaccesshttp.RegisterRoutes(router, deps.IdentityAccess)
 

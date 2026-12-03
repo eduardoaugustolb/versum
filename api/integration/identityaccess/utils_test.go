@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eduardoaugustolb/versum/api/integration/testdb"
 	dbexec "github.com/eduardoaugustolb/versum/api/internal/database"
@@ -84,4 +85,17 @@ func createTestUser(ctx context.Context, t *testing.T, db dbexec.Executor, id, r
 		t.Fatal(err)
 	}
 	return user
+}
+
+func createTestTermsVersion(ctx context.Context, t *testing.T, db dbexec.Executor, id, version string, active bool) *domain.TermsVersion {
+	t.Helper()
+	publishedAt := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	terms, err := domain.NewTermsVersion(id, version, "Termos de uso "+version, "Texto integral "+version, publishedAt, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := identityaccesspg.NewTermsVersionRepository(identityaccesspg.NewDAO(db)).Create(ctx, terms); err != nil {
+		t.Fatal(err)
+	}
+	return terms
 }
