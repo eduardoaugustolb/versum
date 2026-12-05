@@ -35,6 +35,18 @@ implementar.
 
 ## Commits e pull requests
 
+Ative os hooks do Git uma vez por clone com `git config --local core.hooksPath .husky`.
+O pre-commit verifica o conteúdo em stage, incluindo arquivos parcialmente
+adicionados. Ele roda build, vet e testes da API e das ferramentas Go, verifica
+a integridade do corpus bíblico e valida o vault. Para mudanças na API, o hook
+também verifica a formatação dos arquivos Go em stage e roda Golangci-lint nas
+linhas alteradas. Use a versão de Go indicada em `api/go.mod`.
+
+O check **Shared quality gates** repete essas verificações em toda pull request
+e em pushes para `main`. Para conferir a árvore de trabalho antes do stage,
+rode `bash scripts/run-checks.sh`. Os testes da API com PostgreSQL e o detector
+de corrida rodam em jobs próprios no GitHub Actions.
+
 Use mensagens no formato Conventional Commits, escritas em inglês (en-US).
 O tipo do commit segue a convenção em inglês (`feat`, `fix`, `docs`, `chore`,
 `refactor`, `test`, `perf`, `style`, `build`, `ci`); a descrição e o corpo da
