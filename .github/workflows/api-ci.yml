@@ -16,8 +16,8 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
-    name: Build, vet and test
+  race:
+    name: Test with race detector
     runs-on: ubuntu-latest
 
     steps:
@@ -28,18 +28,6 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: api/go.mod
-
-      - name: Build
-        working-directory: api
-        run: go build ./...
-
-      - name: Vet
-        working-directory: api
-        run: go vet ./...
-
-      - name: Test
-        working-directory: api
-        run: go test ./...
 
       - name: Test with race detector
         working-directory: api
@@ -77,7 +65,7 @@ jobs:
           go-version-file: api/go.mod
 
       - name: Install migrate CLI
-        run: go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+        run: go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.0
 
       - name: Apply migrations
         working-directory: api

@@ -1,1 +1,13 @@
-scripts/run-checks.sh
+#!/usr/bin/env sh
+set -eu
+
+tree=$(git write-tree)
+snapshot=$(mktemp -d)
+trap 'rm -rf -- "$snapshot"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# Archive the index so partially staged files are checked as they will be committed.
+git archive --output="$snapshot/index.tar" "$tree"
+mkdir "$snapshot/source"
+tar -xf "$snapshot/index.tar" -C "$snapshot/source"
+bash "$snapshot/source/scripts/run-checks.sh"

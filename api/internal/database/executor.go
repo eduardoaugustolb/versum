@@ -1,6 +1,5 @@
 // Package database contains shared database execution abstractions.
-// repository and whatever concrete driver runs the query. Its types never
-// reference a third-party driver package — that is the whole point: the
+// Its types never reference a third-party driver package — that is the whole point: the
 // abstraction must not depend on the detail it abstracts over.
 package database
 
