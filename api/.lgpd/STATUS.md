@@ -1,6 +1,6 @@
 # LGPD Audit Status
 
-> Atualização técnica de 2026-12-02: este documento preserva o diagnóstico de 01/10, inclusive a falha de teste daquela data. Na `feat/auth`, a API Go agora implementa ativação provisória com termos recuperáveis, consumo HTTP, cookies/CSRF/sessões, rotação e revogação, direitos do titular (`/me`, exportação, troca de e-mail, exclusão), retenção/expurgo e recifragem; módulos opcionais dependentes de consentimento seguem desativados. Limites externos restantes (frontend, envio real, jurídico/DPO/publicação) estão em [auth-known-limitations.md](../docs/auth-known-limitations.md); esta atualização não constitui nova auditoria jurídica.
+> Atualização técnica de 2026-12-05: o commit `fafcfc0` inclui seed de termos, exigência da URL de confirmação de troca de e-mail e retenção de identidade e da fila na partida do worker e a cada hora. A rotação operacional de chaves e a publicação de termos aprovados permanecem pendentes. O diagnóstico de 01/10 e seus resultados abaixo são históricos. Para o estado técnico atual, veja [auth-known-limitations.md](../docs/auth-known-limitations.md).
 
 **Projeto**: Versum API + Obsidian Vault
 **Cenário**: A — projeto novo, confirmado pelo solicitante

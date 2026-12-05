@@ -14,7 +14,7 @@ related: ["[[Docs/Architecture/Autenticação e Sessões]]", "[[Docs/Architectur
 
 # Autenticação e Sessões
 
-> Atualização técnica em 2026-12-02: o retrato de 01/10 e seus checklists abaixo são históricos. Na `feat/auth`, o backend Go já implementa o contrato de acesso provisório com termos, consumo HTTP, cookies/CSRF, rotação/revogação e direitos do titular. Consulte [auth-known-limitations.md](../../../api/docs/auth-known-limitations.md) para o estado atual e os limites externos restantes (frontend, envio real, cliente Android e governança).
+> Atualização técnica em 2026-12-05: a API Go tem login por magic link, sessões web, seed de termos e operações de conta. O worker exige a URL de confirmação da troca de e-mail e executa a limpeza na partida e a cada hora. As tarefas restantes são a integração dos clientes, a validação de entrega real e a operação da rotação de chaves. Os checklists abaixo registram o planejamento original. Veja [o estado técnico atual](../../../api/docs/auth-known-limitations.md).
 
 ## Objetivo
 

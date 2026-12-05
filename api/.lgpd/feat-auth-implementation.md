@@ -1,6 +1,6 @@
 # Implementação necessária na feat/auth
 
-> Atualização de 2026-12-02: este checklist preserva o planejamento de outubro. A implementação da API Go na `feat/auth` (contrato de acesso, consumo HTTP, sessões/CSRF, endurecimento HTTP/HMAC/logs, direitos do titular e retenção/recifragem) foi concluída; veja os limites externos e operacionais restantes em [auth-known-limitations.md](../docs/auth-known-limitations.md). Não interpretar caixas antigas como ausência atual de código nem esta nota como aprovação jurídica.
+> Atualização de 2026-12-05: o checklist abaixo registra o planejamento de outubro. O backend implementa login, sessões web e operações de conta. No commit `fafcfc0`, o worker passou a executar retenção na partida e a cada hora, e a publicação inicial dos termos ganhou um seed. A recriptografia tem rotinas internas e testes, com operação de rotação ainda pendente. Veja [o estado técnico atual](../docs/auth-known-limitations.md).
 
 Data: 2026-10-01. Plano de execução, não implementação realizada. Branch conferida: `feat/auth`. Cobre autenticação e seu ciclo de privacidade; progresso, push, analytics e clientes têm planos próprios. Checklist corresponde aos requisitos do projeto; mecanismos técnicos escolhidos não são exigências literais universais da LGPD.
 

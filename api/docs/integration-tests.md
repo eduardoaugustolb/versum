@@ -60,10 +60,15 @@ Go is the native language of this service; no JavaScript package installation or
 
 - Miniredis verifies integration with the client and protocol on a simulated server; version-specific, cluster, and failover differences of Redis require their own infrastructure tests.
 - The local HTTP server verifies integration with the Resend SDK; availability, real credentials, and delivery to the recipient depend on the provider.
-- There are application flow tests with PostgreSQL and HTTP tests with doubles. A single HTTP → PostgreSQL → polling → email provider journey is still an additional end-to-end layer, not covered by this suite.
+- The end-to-end authentication test exercises HTTP, PostgreSQL, the outbox event processor, and a local HTTP server standing in for Resend. The worker startup test separately checks retention through the real worker entry point.
 - Application of up migrations is exercised in every schema. Down migrations and compatibility between production versions are not verified here.
 
 ## Validation performed
+
+### 2026-12-05 (authentication setup and scheduled retention)
+
+- `go test -count=1 ./...` passed with PostgreSQL 16 for commit `fafcfc0`. The authentication journey publishes terms through the seed's application operation and checks repeat publication plus changed content under the same ID.
+- `TestWorkerRunsRetentionOnStartup` checks cleanup through the real worker with PostgreSQL. `TestRetentionLoopRunsImmediatelyRepeatsAndStops` uses simulated time to verify the immediate run, the next interval, and cancellation.
 
 ### 2026-12-02 (final access-contract, session, security, retention, re-encryption, and E2E validation)
 

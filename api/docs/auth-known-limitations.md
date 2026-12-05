@@ -1,6 +1,6 @@
 # Authentication and privacy implementation status and external limits
 
-Updated on 2026-12-02 on branch `feat/auth`.
+Updated on 2026-12-05 through commit `fafcfc0` on branch `feat/auth`.
 
 ## Implemented in the Go API
 
@@ -22,12 +22,13 @@ Updated on 2026-12-02 on branch `feat/auth`.
   - Batched, idempotent key rotation re-encryption commands: `ReencryptUserEmails` and `ReencryptOutboxPayloads`, verified in PostgreSQL tests through old-key removal.
   - Data-subject endpoints: `GET /me`, `GET /me/export` (account, minimal session metadata, and recoverable accepted terms text; zero hashes/secrets/keys), `POST /me/email-change` + `POST /auth/email-change/confirm` (atomic email update, pending-link invalidation, and full session revocation), and `DELETE /me`.
 
-## Remaining limits outside the Go API
+## Remaining client and operational work
 
 - **Web confirmation frontend:** The API exposes `POST /auth/magic-link/consume` and `POST /auth/email-change/confirm`, but the web confirmation page at `MAGIC_LINK_ACCESS_URL` / `EMAIL_CHANGE_CONFIRM_URL` (which requires explicit user action to defeat email scanners and strips the token from URL/history) is outside this repository.
+- **Worker startup:** `EMAIL_CHANGE_CONFIRM_URL` is required alongside the magic-link email settings. If the worker is unavailable, the API can still queue email-change requests for later delivery.
 - **Live Resend / Gmail delivery:** Sending is verified against a local `httptest` server using the official Resend Go SDK. Real domain verification, sender credentials, and delivery to real mailboxes remain deployment/operational validation steps.
 - **Android credential contract:** Web cookie flow is implemented; the native mobile bearer/storage contract belongs to the separate `mobile/` plan.
-- **Production operations & scheduled execution:** The API provides the retention purge and key re-encryption use cases, and the worker runs retention at startup and hourly. Operational key re-encryption, production Redis persistence/ACL hardening, and backup-restore deletion-reapplication remain deployment tasks.
+- **Production operations & scheduled execution:** The API provides the retention purge and key re-encryption use cases, and the worker runs retention at startup and hourly. Operational key re-encryption, production Redis configuration, and reapplying deletions after restoring backups remain deployment tasks. Before retiring an old encryption key, also account for encrypted new addresses in email-change tokens. The current re-encryption routines cover account emails and pending outbox payloads.
 - **Legal, governance, and publication:** Controller identity/contact, DPO designation, terms/privacy-policy publication, and external legal review remain non-code launch prerequisites (no draft legal text is seeded by migrations).
 - **Consent module intentionally inactive:** No consent-dependent features (synchronized reading progress, push reminders, or analytics) are enabled on this branch, so the optional LGPD consent ledger and routes are intentionally absent until such modules are built.
 
@@ -40,3 +41,7 @@ go run ./cmd/seed/terms -id terms-v1 -version v1 -title "Versum Terms of Use" -f
 ```
 
 The seed prints the active ID. Configure the client to display the same document and send that ID as `terms_version_id` when requesting a magic link. You can rerun the seed with the same ID, label, title, and file. Changed terms require a new ID and version. The seed leaves previously published versions in their existing state.
+
+## Development databases
+
+The access-contract schema now lives in migration `000002_create-auth`. Email-change tokens use `000004_email-change-tokens`. Recreate disposable development databases that used the earlier migration sequence.

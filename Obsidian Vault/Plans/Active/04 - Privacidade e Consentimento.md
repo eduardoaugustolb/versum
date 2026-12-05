@@ -14,7 +14,7 @@ related: ["[[Docs/Architecture/Privacidade e Consentimento]]", "[[Docs/Architect
 
 # Privacidade e Consentimento (LGPD)
 
-> Atualização técnica em 2026-12-02: as caixas de estado abaixo preservam o planejamento anterior. Na `feat/auth`, a API Go já implementa ativação provisória com termos recuperáveis, direitos do titular (`/me`, exportação, troca de e-mail, exclusão), retenção/expurgo e recifragem; módulos opcionais dependentes de consentimento seguem desativados. Consulte [auth-known-limitations.md](../../../api/docs/auth-known-limitations.md) para os limites externos e operacionais restantes, sem declarar aprovação jurídica.
+> Atualização técnica em 2026-12-05: a API oferece consulta, exportação, troca de e-mail e exclusão de conta. O worker executa a retenção de identidade e da fila de e-mails na partida e a cada hora. A operação de recriptografia permanece pendente. O próximo trabalho de produto é a sincronização do progresso, cuja coleta ainda precisa passar pelas decisões de privacidade descritas neste plano. Os checklists abaixo preservam o planejamento original. Veja [o estado técnico atual](../../../api/docs/auth-known-limitations.md).
 
 ## Objetivo
 

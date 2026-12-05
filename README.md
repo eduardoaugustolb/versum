@@ -11,10 +11,26 @@ social profile.
 
 ## Project status
 
-The repository is in pre-alpha. The Go API implements the biblical catalog,
-magic-link authentication, session lifecycle, retention/re-encryption jobs, and
-data-subject rights endpoints; external frontend/email/legal launch prerequisites
-are tracked in [auth-known-limitations.md](api/docs/auth-known-limitations.md).
+The repository is in pre-alpha. The Go API serves the public Bible catalog and
+implements magic-link login, web sessions, account export, email change, and
+account deletion. A separate worker delivers authentication emails and runs
+retention cleanup at startup and hourly. A seed command publishes the first
+approved terms version after database setup.
+
+Web confirmation pages, live email delivery, the Android credential contract,
+and an operational procedure for rotating encryption keys remain open.
+See [authentication status and setup](api/docs/auth-known-limitations.md).
+
+## Next API milestone
+
+Implement synchronized reading progress in a small, tested increment. Store each
+reading event once by its event ID and update the user's furthest reading point
+in the same transaction. The first integration test should cover an out-of-order
+event and a duplicate submission. Then expose authenticated operations to
+submit events and read the current progress. See the
+[reading progress decision](Obsidian%20Vault/Docs/Decisions/002%20-%20Progresso%20por%20Eventos.md)
+and the [privacy plan](Obsidian%20Vault/Plans/Active/04%20-%20Privacidade%20e%20Consentimento.md)
+before enabling collection.
 
 ## Structure
 
