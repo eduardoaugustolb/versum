@@ -16,6 +16,26 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    name: Golangci-lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+
+      - name: Run Golangci-lint
+        uses: golangci/golangci-lint-action@v9.3.0
+        with:
+          working-directory: api
+          version: v2.15.0
+
   build-and-test:
     name: Build, vet and test
     runs-on: ubuntu-latest
