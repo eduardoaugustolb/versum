@@ -39,7 +39,7 @@ jobs:
           working-directory: api
           version: v2.15.0
           # shortcut: check new issues on changes, remove the filter when the lint backlog is cleared.
-          only-new-issues: \${{ github.event_name != 'workflow_dispatch' }}
+          only-new-issues: ${{ github.event_name != 'workflow_dispatch' }}
 
   race:
     name: Test with race detector
