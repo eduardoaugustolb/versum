@@ -14,30 +14,36 @@ func TestRetentionLoopRunsImmediatelyRepeatsAndStops(t *testing.T) {
 
 		const interval = time.Hour
 		startedAt := time.Now()
-		var rounds []time.Duration
+		rounds := make(chan time.Duration, 3)
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
 			runRetentionLoop(ctx, interval, func(context.Context) {
-				rounds = append(rounds, time.Since(startedAt))
+				rounds <- time.Since(startedAt)
 			})
 		}()
 
 		synctest.Wait()
-		if len(rounds) != 1 || rounds[0] != 0 {
-			t.Fatalf("expected one immediate cleanup, got %v", rounds)
+		if len(rounds) != 1 {
+			t.Fatalf("expected one immediate cleanup, got %d", len(rounds))
+		}
+		if elapsed := <-rounds; elapsed != 0 {
+			t.Fatalf("first cleanup ran after %v", elapsed)
 		}
 
 		time.Sleep(interval - time.Second)
 		synctest.Wait()
-		if len(rounds) != 1 {
-			t.Fatalf("cleanup ran again before the interval: %v", rounds)
+		if len(rounds) != 0 {
+			t.Fatal("cleanup ran again before the interval")
 		}
 
 		time.Sleep(time.Second)
 		synctest.Wait()
-		if len(rounds) != 2 || rounds[1] != interval {
-			t.Fatalf("expected a second cleanup after %v, got %v", interval, rounds)
+		if len(rounds) != 1 {
+			t.Fatalf("expected one more cleanup, got %d", len(rounds))
+		}
+		if elapsed := <-rounds; elapsed != interval {
+			t.Fatalf("second cleanup ran after %v, want %v", elapsed, interval)
 		}
 
 		cancel()
@@ -47,8 +53,8 @@ func TestRetentionLoopRunsImmediatelyRepeatsAndStops(t *testing.T) {
 		default:
 			t.Fatal("retention loop did not stop after cancellation")
 		}
-		if len(rounds) != 2 {
-			t.Fatalf("retention ran after cancellation: %v", rounds)
+		if len(rounds) != 0 {
+			t.Fatal("retention ran after cancellation")
 		}
 	})
 }
