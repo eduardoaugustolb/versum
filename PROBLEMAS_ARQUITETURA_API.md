@@ -2,6 +2,8 @@
 
 Scope: `api/` (Go). Perspective: Clean Architecture, Hexagonal/Ports & Adapters, and idiomatic Go. Problems only — no positive points.
 
+> Historical audit. For the authentication changes and deployment steps delivered since this review, see the [authentication correction dossier](api/docs/dossie-correcao-auth.md). This audit also covers catalog, health, and dependency boundaries.
+
 ---
 
 ## 1. Broken build: skeleton `consent/` module
