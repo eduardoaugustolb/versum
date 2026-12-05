@@ -35,15 +35,15 @@ implementar.
 
 ## Commits e pull requests
 
-Use mensagens no formato Conventional Commits, escritas em português (pt-BR).
+Use mensagens no formato Conventional Commits, escritas em inglês (en-US).
 O tipo do commit segue a convenção em inglês (`feat`, `fix`, `docs`, `chore`,
 `refactor`, `test`, `perf`, `style`, `build`, `ci`); a descrição e o corpo da
-mensagem ficam em português:
+mensagem ficam em inglês:
 
 ```text
-feat(api): adiciona sincronização de eventos de leitura
-fix(mobile): corrige retry de eventos pendentes na outbox
-docs: esclarece o fluxo de magic link
+feat(api): add reading event synchronization
+fix(mobile): fix retry of pending outbox events
+docs: clarify the magic link flow
 ```
 
 Nunca coloque um agente de IA como co-author ou author de um commit, pull

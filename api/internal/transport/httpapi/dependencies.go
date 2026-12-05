@@ -1,16 +1,24 @@
 package httpapi
 
 import (
-	"github.com/eduardoaugustolb/versum/api/internal/catalog/application/queries"
+	"net/netip"
+
+	"github.com/eduardoaugustolb/versum/api/internal/cache"
 	"github.com/eduardoaugustolb/versum/api/internal/health"
+	cataloghttp "github.com/eduardoaugustolb/versum/api/internal/transport/httpapi/catalog"
+	identityaccesshttp "github.com/eduardoaugustolb/versum/api/internal/transport/httpapi/identityaccess"
 )
 
 type Dependencies struct {
-	Health  health.CheckHealth
-	Catalog CatalogDependencies
+	Health         health.CheckHealth
+	Catalog        CatalogDependencies
+	IdentityAccess IdentityAccessDependencies
+	Cache          cache.Cache
+	TrustedProxies []netip.Prefix
 }
 
-type CatalogDependencies struct {
-	ListBooks  *queries.ListBooks
-	GetChapter *queries.GetChapter
-}
+// CatalogDependencies is retained at the composition boundary for callers.
+type CatalogDependencies = cataloghttp.Dependencies
+
+// IdentityAccessDependencies is retained at the composition boundary for callers.
+type IdentityAccessDependencies = identityaccesshttp.Dependencies

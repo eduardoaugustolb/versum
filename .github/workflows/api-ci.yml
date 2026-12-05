@@ -81,7 +81,7 @@ jobs:
 
       - name: Apply migrations
         working-directory: api
-        run: migrate -path internal/adapters/postgres/migrations -database "$DATABASE_URL" up
+        run: migrate -path internal/database/postgres/migrations -database "$DATABASE_URL" up
 
       - name: Run tests against PostgreSQL
         working-directory: api

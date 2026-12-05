@@ -1,63 +1,80 @@
 # Versum
 
-Versum é um leitor bíblico para quem quer ler a Bíblia inteira no próprio ritmo.
-O web oferece leitura e links compartilháveis. O aplicativo Android mantém
-conteúdo e progresso disponíveis sem conexão.
+Versum is a Bible reader for people who want to read the entire Bible at their own pace.
+The web app offers reading and shareable links. The Android app keeps
+content and progress available offline.
 
-O primeiro lançamento cobre autenticação por magic link, progresso sincronizado
-entre dispositivos, leitura offline no Android, lembretes diários e
-compartilhamento de capítulos e versículos. Não haverá feed, likes, ranking ou
-perfil social.
+The first release covers magic-link authentication, progress synchronized
+across devices, offline reading on Android, daily reminders, and
+sharing of chapters and verses. There will be no feed, likes, ranking, or
+social profile.
 
-## Estado do projeto
+## Project status
 
-O repositório está em pré-alpha. A arquitetura e o produto foram definidos; a
-implementação começou pelo corpus bíblico canônico e pelas ferramentas de
-qualidade do repositório. A API do servidor ainda não existe.
+The repository is in pre-alpha. The Go API serves the public Bible catalog and
+implements magic-link login, web sessions, account export, email change, and
+account deletion. A separate worker delivers authentication emails and runs
+retention cleanup at startup and hourly. A seed command publishes the first
+approved terms version after database setup.
 
-## Estrutura
+Web confirmation pages, live email delivery, the Android credential contract,
+and an operational procedure for rotating encryption keys remain open.
+See [authentication status and setup](api/docs/auth-known-limitations.md).
+
+## Next API milestone
+
+Implement synchronized reading progress in a small, tested increment. Store each
+reading event once by its event ID and update the user's furthest reading point
+in the same transaction. The first integration test should cover an out-of-order
+event and a duplicate submission. Then expose authenticated operations to
+submit events and read the current progress. See the
+[reading progress decision](Obsidian%20Vault/Docs/Decisions/002%20-%20Progresso%20por%20Eventos.md)
+and the [privacy plan](Obsidian%20Vault/Plans/Active/04%20-%20Privacidade%20e%20Consentimento.md)
+before enabling collection.
+
+## Structure
 
 ```text
-api/             módulo Go do servidor (ainda vazio)
-bible/           corpus bíblico canônico versionado e sua ferramenta de geração
-tools/vaultlint  verificador de metadados e links do vault Obsidian
-web/             leitor online em Next.js (planejado)
-mobile/          aplicativo Android em React Native/Expo (planejado)
-infra/           ambiente local e deploy (planejado)
-Obsidian Vault/  documentação do projeto
+api/             Go API, catalog, authentication, and outbox worker
+bible/           versioned canonical biblical corpus and its generation tool
+tools/vaultlint  Obsidian vault metadata and link checker
+web/             online reader in Next.js (planned)
+mobile/          Android app in React Native/Expo (planned)
+infra/           local environment and deploy (planned)
+Obsidian Vault/  project documentation
 ```
 
-Os clientes serão projetos independentes. A API Go publicará o contrato que web
-e mobile consomem.
+Clients will be independent projects. The Go API will publish the contract that
+web and mobile consume.
 
-## Documentação
+## Documentation
 
-O vault Obsidian concentra a documentação humana do projeto:
+The Obsidian vault holds the human documentation of the project:
 
-- [Produto](Obsidian%20Vault/PRD.md)
-- [Arquitetura](Obsidian%20Vault/Docs/Architecture/_Index.md)
-- [Decisões](Obsidian%20Vault/Docs/Decisions/_Index.md)
-- [Regras](Obsidian%20Vault/Rules/_Index.md)
-- [Planos](Obsidian%20Vault/Plans/_Index.md)
+- [Product](Obsidian%20Vault/PRD.md)
+- [Architecture](Obsidian%20Vault/Docs/Architecture/_Index.md)
+- [Decisions](Obsidian%20Vault/Docs/Decisions/_Index.md)
+- [Rules](Obsidian%20Vault/Rules/_Index.md)
+- [Plans](Obsidian%20Vault/Plans/_Index.md)
 
-## Princípios técnicos
+## Technical principles
 
-- Go organiza o backend por funcionalidade, com casos de uso e adapters.
-- PostgreSQL é a fonte de verdade; Redis atende cache, rate limit e locks curtos.
-- O mobile registra eventos de leitura localmente e os sincroniza de forma
-  idempotente.
-- Sessões, tokens e dados pessoais recebem tratamento restritivo desde o início.
+- Go organizes the backend by feature, with use cases and adapters.
+- PostgreSQL is the source of truth; Redis serves cache, rate limit, and short locks.
+- Mobile records reading events locally and synchronizes them
+  idempotently.
+- Sessions, tokens, and personal data receive restrictive treatment from the start.
 
-## Contribuição
+## Contributing
 
-Leia [CONTRIBUTING.md](CONTRIBUTING.md) antes de abrir uma issue ou pull request.
-Mudanças de produto e arquitetura devem atualizar o vault quando alterarem uma
-decisão que continuará relevante.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or pull request.
+Product and architecture changes must update the vault when they alter a
+decision that will remain relevant.
 
-Rode `npm install` na raiz uma vez para instalar os hooks de commit do Husky
-(bloqueiam coautoria de agentes de IA e rodam as verificações do repositório
-antes de cada commit).
+Run `npm install` at the root once to install the Husky commit hooks
+(they block AI agent co-authorship and run repository checks
+before each commit).
 
-## Licença
+## License
 
-O código é disponibilizado sob a [licença MIT](LICENSE).
+The code is released under the [MIT license](LICENSE).

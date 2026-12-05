@@ -1,96 +1,97 @@
-# Avaliação Arquitetural do Versum
+# Versum architectural assessment
 
-**Data da avaliação:** 5 de agosto de 2026  
-**Escopo:** documentação do `Obsidian Vault/`, implementação da API Go, corpus bíblico, infraestrutura local, testes e automações existentes.  
-**Objetivo:** fornecer evidências e opções para que a liderança técnica decida como simplificar a arquitetura, corrigir inconsistências e preparar o produto para evolução e escala.
+**Assessment date:** September 7, 2026
+**Scope:** branch `feat/auth`, `Obsidian Vault/` documentation, Go API implementation, biblical corpus, migrations, existing tests, and automations.
+**Goal:** provide evidence and options so technical leadership can decide how to simplify the architecture, fix inconsistencies, and prepare the product for evolution and scale.
 
-## Resumo executivo
+## Executive summary
 
-A stack e a arquitetura macro são adequadas ao produto. Go, PostgreSQL, `pgx`, `chi`, SQLite no mobile e uma API stateless formam uma base simples e capaz de atender uma escala significativa sem microserviços.
+The stack and macro architecture are suitable for the product. Go, PostgreSQL, `pgx`, `chi`, SQLite on mobile, and a stateless API form a simple base capable of serving significant scale without microservices.
 
-O principal problema não é a escolha das tecnologias. É a distribuição da complexidade:
+The main problem is not the technology choices. It is the distribution of complexity:
 
-- o projeto introduz cedo abstrações e cerimônias de Clean/Hexagonal Architecture;
-- a abstração genérica de SQL não entrega a portabilidade prometida;
-- regras arquiteturais, planos e implementação divergem entre si;
-- sincronização, autenticação, observabilidade e operação, que determinam a robustez real do produto, permanecem subespecificadas;
-- a implementação atual da API ainda não está integrada de ponta a ponta e não compila;
-- não existe CI para impedir regressões da API.
+- the project still needs to control the amount of abstractions as new
+  modules enter the monolith;
+- synchronization, observability, and operations remain incomplete;
+- authentication is in an implementable planning stage, with initial migrations
+  created, but it does not yet have handlers and use cases;
+- the catalog is implemented, tested, and separated as a completed delivery;
+- the API already has its own CI, although operational coverage can still grow.
 
-A recomendação principal é manter um **monólito modular Go**, assumir PostgreSQL explicitamente, usar interfaces semânticas pequenas definidas pelos consumidores e remover abstrações de infraestrutura sem um segundo caso real. Antes de expandir o backend, devem ser formalizados os contratos de sincronização e autenticação.
+The main recommendation is to keep a **modular Go monolith**, assume PostgreSQL explicitly, use small semantic interfaces defined by consumers, and remove infrastructure abstractions without a second real case. Before expanding the backend, the synchronization and authentication contracts must be formalized.
 
-## Conclusão geral
+## General conclusion
 
-| Dimensão | Avaliação | Síntese |
+| Dimension | Assessment | Summary |
 | :-- | :-- | :-- |
-| Stack | Adequada | Go, PostgreSQL, `pgx`, `chi`, Expo/React Native e SQLite são escolhas coerentes. |
-| Arquitetura macro | Adequada | Monorepo e monólito modular são suficientes; não há justificativa para microserviços. |
-| Idiomatismo Go | Precisa de revisão | Há abstrações inspiradas em arquiteturas orientadas a classes e duplicação parcial das APIs de `pgx`/`database/sql`. |
-| Limites de domínio | Inconsistentes | As regras dizem que adapters ficam fora do domínio, mas o SQL concreto está no pacote `catalog`. |
-| Escalabilidade | Potencialmente boa, ainda não demonstrada | A API pode ser stateless, porém faltam readiness, shutdown, observabilidade, estratégia de eventos e processo de deploy. |
-| Sincronização | Risco alto | O diferencial central do produto ainda não possui semântica completa nem modelo operacional. |
-| Segurança | Parcial | Existem bons princípios, mas autenticação e sessões não estão especificadas em nível implementável. |
-| Testes e entrega | Insuficientes | Há testes unitários, mas faltam integração PostgreSQL, CI da API e validação do composition root. |
-| Corpus | Boa integridade mecânica | Manifest e hashes são positivos, mas seed atômico, versão no banco e licenciamento precisam ser resolvidos. |
+| Stack | Adequate | Go, PostgreSQL, `pgx`, `chi`, Expo/React Native, and SQLite are coherent choices. |
+| Macro architecture | Adequate | Monorepo and modular monolith are sufficient; there is no justification for microservices. |
+| Go idiomatism | Evolving | The `dbexec` port is small and neutral; new abstractions must keep being justified by real use cases. |
+| Domain boundaries | Coherent in the catalog | The repository uses `dbexec`, while the concrete PostgreSQL adapter stays isolated in `internal/adapters/postgres`. |
+| Scalability | Potentially good, not yet demonstrated | The API can be stateless, but readiness, observability, event strategy, and deploy process are missing. |
+| Synchronization | High risk | The product's core differentiator still lacks complete semantics and an operational model. |
+| Security | In implementation | The authentication contract, encryption of personal data, and migrations are documented; the HTTP flow is still missing. |
+| Tests and delivery | Functional baseline | `go test ./...`, `go vet ./...`, race, and API CI exist; operational checks still need expansion. |
+| Corpus | Implemented | Transactional seed per book, version publication, and manifest hash are implemented; licensing remains pending. |
 
-## Arquitetura documentada
+## Documented architecture
 
-A arquitetura pretendida é:
+The intended architecture is:
 
 ```text
 Next.js web -----------------+
                              |
-React Native/Expo Android ---+--> API Go/chi --> PostgreSQL
+React Native/Expo Android ---+--> Go/chi API --> PostgreSQL
   +-- SQLite + outbox        |          +-----> Redis
                              |          +-----> S3
-                             |          +-----> e-mail/FCM
+                             |          +-----> email/FCM
                              |
-                             +--> worker Go para jobs assíncronos
+                             +--> Go worker for async jobs
 ```
 
-Responsabilidades documentadas:
+Documented responsibilities:
 
-- API Go: contrato público, autenticação, regras de negócio e sincronização;
-- worker Go: lembretes, geração assíncrona e manutenção;
-- PostgreSQL: estado sincronizado e projeção operacional do catálogo;
-- corpus versionado: autoridade do conteúdo bíblico;
-- Redis: cache, rate limit e locks curtos;
-- S3: imagens de compartilhamento;
-- Android: conteúdo local, estado de leitura e outbox em SQLite.
+- Go API: public contract, authentication, business rules, and synchronization;
+- Go worker: reminders, async generation, and maintenance;
+- PostgreSQL: synchronized state and operational projection of the catalog;
+- versioned corpus: authority over biblical content;
+- Redis: cache, rate limit, and short locks;
+- S3: sharing images;
+- Android: local content, reading state, and outbox in SQLite.
 
-Referências:
+References:
 
 - `Obsidian Vault/Docs/Architecture/Visão Geral.md:18-50`
 - `Obsidian Vault/Docs/Architecture/Visão Geral.md:88-95`
 - `Obsidian Vault/Docs/Architecture/Sincronização Offline.md:18-29`
 
-## Pontos positivos
+## Positive points
 
-- A visão de produto é clara, privada e sem escopo social desnecessário.
-- Go e PostgreSQL são adequados para uma API de leitura, autenticação e sincronização.
-- `pgx` e `chi` oferecem baixo overhead e pouca complexidade acidental.
-- Os handlers atuais são stateless, favorecendo escala horizontal.
-- O código propaga `context.Context` até a persistência.
-- As consultas usam parâmetros, sem SQL montado por concatenação.
-- Interfaces de repositório pequenas e próximas dos consumidores são uma boa direção.
-- SQLite com outbox é apropriado para um aplicativo Android offline-first.
-- PostgreSQL como autoridade e cache como dado descartável é um princípio correto.
-- O corpus possui geração determinística, manifesto, hashes e verificações de integridade.
-- Não há concorrência ou estado global desnecessário no código atual.
-- As dependências externas da API são reduzidas.
+- The product vision is clear, private, and without unnecessary social scope.
+- Go and PostgreSQL are suitable for a reading, authentication, and synchronization API.
+- `pgx` and `chi` offer low overhead and little accidental complexity.
+- Current handlers are stateless, favoring horizontal scale.
+- The code propagates `context.Context` down to persistence.
+- Queries use parameters, with no SQL built by concatenation.
+- Small repository interfaces close to consumers are a good direction.
+- SQLite with outbox is appropriate for an offline-first Android app.
+- PostgreSQL as authority and cache as disposable data is a correct principle.
+- The corpus has deterministic generation, manifest, hashes, and integrity checks.
+- There is no unnecessary concurrency or global state in the current code.
+- The API's external dependencies are reduced.
 
-## Achados prioritários
+## Priority findings
 
-### 1. A abstração SQL não entrega portabilidade real
+### 1. Database portability should not be an implicit goal
 
-**Severidade:** alta  
-**Categoria:** idiomatismo, complexidade e limites arquiteturais
+**Severity:** high
+**Category:** idiomatism, complexity, and architectural boundaries
 
-O plano reconhece que placeholders e construções como `$1` e `ON CONFLICT` são específicos do PostgreSQL, mas afirma que trocar de banco exigiria apenas outro `<Driver>Executor`, sem alterar `catalog.Repository`.
+The catalog now assumes PostgreSQL explicitly. The old generic SQL abstraction was replaced by `internal/ports/dbexec`, a small port without `pgx` types; the `postgres.PgxExecutor` adapter knows the concrete driver.
 
-Essa afirmação não se sustenta: outro banco exigiria mudanças nas queries, nos tipos, na semântica de transação e possivelmente no tratamento de erros.
+This claim does not hold: another database would require changes to queries, types, transaction semantics, and possibly error handling.
 
-A implementação replica parcialmente APIs de `database/sql` e `pgx`:
+The port does not promise switching databases without changing queries or semantics:
 
 ```go
 type Executor interface {
@@ -100,181 +101,164 @@ type Executor interface {
 }
 ```
 
-Consequências:
+The remaining risk is keeping the generic port larger than the use cases require. Queries remain PostgreSQL-specific by using `$1`, `ON CONFLICT`, and `COPY`.
 
-- mais interfaces e adapters para manter;
-- perda de funcionalidades nativas do `pgx`, como `CommandTag`;
-- ausência de portabilidade efetiva das queries;
-- suporte a transações precisa de novas abstrações;
-- pacote próprio chamado `sql`, com potencial de colisão com `database/sql`;
-- dificuldade adicional para diagnosticar erros específicos do PostgreSQL.
+Consequences of the current decision:
 
-Evidências:
+- more interfaces and adapters to maintain;
+- the adapter can be replaced in tests without leaking `pgx` into the application;
+- no illusory portability promise between databases.
+
+Evidence:
 
 - `Obsidian Vault/Plans/Archive/02 - Catálogo Bíblico.md:33-53`
 - `Obsidian Vault/Docs/Architecture/Visão Geral.md:74-81`
-- `api/internal/adapters/sql/executor.go:5-20`
-- `api/internal/catalog/query.go:13-14`
+- `api/internal/ports/dbexec/executor.go:1-20`
+- `api/internal/adapters/postgres/pgx_executor.go:1-30`
 
-**Recomendação:** assumir PostgreSQL explicitamente e usar `pgx` diretamente no adapter de persistência. Manter interfaces semânticas como `BookRepository` e `ChapterRepository` no pacote consumidor. Só introduzir suporte a outro banco quando existir um requisito concreto.
+**State:** decision applied to the catalog. Only introduce support for another database when there is a concrete requirement.
 
-### 2. Regras arquiteturais e implementação se contradizem
+### 2. Driver separation was fixed in the catalog
 
-**Severidade:** alta  
-**Categoria:** limites e manutenibilidade
+**Severity:** high
+**Category:** boundaries and maintainability
 
-As regras determinam que:
+The rules determine that:
 
-- portas são definidas no caso de uso que depende delas;
-- adapters externos ficam fora do domínio;
-- dependências apontam para dentro;
-- SQL é conhecido apenas pelo adapter PostgreSQL.
+- ports are defined in the use case that depends on them;
+- external adapters stay outside the domain;
+- dependencies point inward;
+- SQL is known only by the PostgreSQL adapter.
 
-Entretanto, `catalog.Repository` e as queries concretas estão em `internal/catalog`, e esse pacote importa `internal/adapters/sql`.
+The catalog keeps its queries next to the functionality, but execution is done through the `dbexec` port. The domain and use cases do not import `pgx`; only the PostgreSQL adapter knows the driver.
 
-Evidências:
+Evidence:
 
 - `Obsidian Vault/Rules/01 - Princípios de Engenharia.md:16-25`
 - `Obsidian Vault/Rules/01 - Princípios de Engenharia.md:39-82`
-- `api/internal/catalog/repository.go:1-16`
-- `api/internal/catalog/query.go:1-14`
+- `api/internal/catalog/postgres/repository.go:1-20`
+- `api/internal/ports/dbexec/executor.go:1-20`
 
-Existem duas abordagens coerentes:
+The recorded decision is a pragmatic vertical slice with driver isolation:
 
-| Abordagem | Vantagem | Custo |
+| Approach | Advantage | Cost |
 | :-- | :-- | :-- |
-| Vertical slice pragmático | Menos pacotes e indireção; SQL próximo da funcionalidade | `catalog` deixa de ser um domínio puro e passa a incluir infraestrutura |
-| Ports & Adapters | Direção de dependência explícita; domínio sem SQL | Mais um pacote e wiring, justificável onde há regra de negócio real |
+| Pragmatic vertical slice | Fewer packages and indirection; SQL close to the functionality | `catalog` stops being a pure domain and starts including infrastructure |
+| Ports & Adapters | Explicit dependency direction; domain without SQL | One more package and wiring, justifiable where there is real business logic |
 
-**Recomendação:** escolher uma abordagem e documentá-la sem exceções contraditórias. Para este projeto, um adapter PostgreSQL explícito e interfaces pequenas no consumidor oferece o melhor equilíbrio.
+**State:** fixed for the catalog. The authentication module must follow the same direction.
 
-### 3. Há cerimônia excessiva para operações simples
+### 3. Excessive ceremony for simple operations
 
-**Severidade:** média  
-**Categoria:** idiomatismo Go
+**Severity:** medium
+**Category:** Go idiomatism
 
-O padrão determina um struct e um método `Execute` para cada operação. `ListBooks` e `GetChapter`, no estado atual, apenas delegam ao repositório.
+The pattern determines a struct and an `Execute` method for each operation. `ListBooks` and `GetChapter`, in the current state, only delegate to the repository.
 
-Esse padrão pode ser útil quando há autorização, transação, múltiplas dependências, invariantes ou orquestração. Em consultas pass-through, ele aumenta:
+This pattern can be useful when there is authorization, transaction, multiple dependencies, invariants, or orchestration. In pass-through queries it increases:
 
-- quantidade de arquivos;
-- construtores;
-- ponteiros e wiring;
-- fakes e testes de delegação;
-- superfície de mudança para uma operação simples.
+- number of files;
+- constructors;
+- pointers and wiring;
+- fakes and delegation tests;
+- change surface for a simple operation.
 
-**Recomendação:** usar funções ou serviços pequenos para operações simples. Introduzir um caso de uso explícito quando houver comportamento de negócio observável, não como regra obrigatória para toda consulta.
+**Recommendation:** use functions or small services for simple operations. Introduce an explicit use case when there is observable business behavior, not as a mandatory rule for every query.
 
-### 4. A API atual não compila e não está conectada ao PostgreSQL
+### 4. The API baseline was restored
 
-**Severidade:** crítica no estado avaliado  
-**Categoria:** implementação e entrega
+**Severity:** resolved; low as residual risk
+**Category:** implementation and delivery
 
-`NewRouter` recebe `httpapi.Dependencies`, mas `cmd/api` passa diretamente um `health.CheckHealth`:
+The composition root now creates the PostgreSQL pool, confirms the connection with `Ping`, injects catalog and health into the router, closes the pool, and handles graceful shutdown:
 
 - `api/cmd/api/main.go:22`
 - `api/internal/transport/httpapi/router.go:9`
 - `api/internal/transport/httpapi/dependencies.go:8-16`
 
-Resultado confirmado por `go test ./...`:
+The current check with `go test ./...` passes in all API packages.
 
-```text
-cannot use health.NewCheckHealth() (value of struct type health.CheckHealth)
-as httpapi.Dependencies value in argument to httpapi.NewRouter
-```
+Evidence: `api/cmd/api/main.go`, `api/internal/transport/httpapi/router.go`, and `.github/workflows/api-ci.yml`.
 
-Também não existe no composition root:
+**State:** resolved for the current baseline. Readiness, observability, and real integration with a CI database remain operational work.
 
-- criação do `pgxpool.Pool`;
-- `Ping` no boot;
-- criação de `PgxExecutor` e do repositório;
-- injeção de `ListBooks` e `GetChapter`;
-- fechamento do pool;
-- shutdown gracioso.
+### 5. The chapter contract was fixed in persistence
 
-Como o working tree estava em implementação ativa durante a avaliação, essa falha pode ser transitória. Ainda assim, a ausência de CI permitiu que uma incompatibilidade simples permanecesse sem barreira automatizada remota.
+**Severity:** resolved; low as residual risk
+**Category:** correctness
 
-**Recomendação:** finalizar o composition root antes de adicionar novas funcionalidades e criar CI obrigatório para `api/**`.
+`FindChapter` now joins with `books`, fills `BookName`, closes the rows, and validates the error after iteration.
 
-### 5. O contrato de capítulo não é cumprido pela persistência
+Evidence:
 
-**Severidade:** alta  
-**Categoria:** corretude
+- `api/internal/catalog/domain/chapter.go`
+- `api/internal/catalog/postgres/queries.go:5-11`
+- `api/internal/catalog/postgres/repository.go:71-108`
 
-`Chapter` expõe `BookName`, mas `FindChapter` consulta apenas `verses` e nunca preenche esse campo.
+Application and transport tests cover the contract; integration with a database remains the desirable additional verification for the CI environment.
 
-Evidências:
+**State:** resolved in the catalog repository.
 
-- `api/internal/catalog/chapter.go:10-15`
-- `api/internal/catalog/query.go:14`
-- `api/internal/catalog/repository.go:40-67`
+### 6. Synchronization semantics are incomplete
 
-Os testes dos casos de uso e handlers usam stubs que já devolvem `BookName`, por isso não detectam a divergência entre contrato e SQL.
+**Severity:** high
+**Category:** domain, concurrency, and scalability
 
-**Recomendação:** consultar o nome do livro no repositório ou removê-lo do contrato. Adicionar teste de integração real com PostgreSQL.
+Synchronization is the product's main distributed problem. The documentation defines idempotent events and a monotonic projection, but does not specify:
 
-### 6. A semântica de sincronização está incompleta
+- the exact meaning of "progress";
+- the difference between current position and greatest historical advance;
+- the canonical order between books, chapters, and parts;
+- out-of-order reading;
+- rereading;
+- explicit reset;
+- marking and unmarking chapters;
+- unique key `(user_id, device_id, sequence)`;
+- detection of gaps in the local sequence;
+- trust or not in the client clock;
+- maximum synchronization batch size;
+- concurrency in projection updates;
+- partial retries;
+- protocol versioning;
+- retention, compaction, or archiving of events.
 
-**Severidade:** alta  
-**Categoria:** domínio, concorrência e escalabilidade
-
-A sincronização é o principal problema distribuído do produto. A documentação define eventos idempotentes e uma projeção monotônica, mas não especifica:
-
-- o significado exato de “progresso”;
-- a diferença entre posição atual e maior avanço histórico;
-- a ordem canônica entre livros, capítulos e partes;
-- leitura fora de ordem;
-- releitura;
-- reset explícito;
-- marcação e desmarcação de capítulos;
-- chave única `(user_id, device_id, sequence)`;
-- detecção de lacunas na sequência local;
-- confiança ou não no relógio do cliente;
-- tamanho máximo do lote de sincronização;
-- concorrência na atualização da projeção;
-- retries parciais;
-- versionamento do protocolo;
-- retenção, compactação ou arquivamento dos eventos.
-
-Evidências:
+Evidence:
 
 - `Obsidian Vault/Docs/Architecture/Sincronização Offline.md:18-29`
 - `Obsidian Vault/Docs/Decisions/002 - Progresso por Eventos.md:19-34`
 
-Um usuário pode voltar a Gênesis depois de chegar a Salmos. Nesse cenário, “retomar leitura” e “maior ponto alcançado” representam estados diferentes e não podem compartilhar a mesma projeção.
+A user can return to Genesis after reaching Psalms. In that scenario, "resume reading" and "greatest point reached" represent different states and cannot share the same projection.
 
-**Recomendação:** não implementar event sourcing genérico. Especificar operações tipadas, registrá-las em uma inbox idempotente e atualizar projeções transacionalmente. Definir cursores de servidor, limites de lote e retenção antes da implementação.
+**Recommendation:** do not implement generic event sourcing. Specify typed operations, record them in an idempotent inbox, and update projections transactionally. Define server cursors, batch limits, and retention before implementation.
 
-### 7. O seed planejado não publica uma projeção fiel e atômica
+### 7. The seed publishes a faithful and atomic projection
 
-**Severidade:** alta  
-**Categoria:** dados e operação
+**Severity:** high
+**Category:** data and operations
 
-O corpus é a autoridade do conteúdo, enquanto PostgreSQL é uma projeção. O seed planejado usa upserts e transações por livro.
+The corpus is the authority over content, while PostgreSQL is a projection. The seed replaces each book inside a transaction and publishes the manifest hash in `catalog_version`.
 
-Problemas:
+Problems:
 
-- upsert não remove versículos excluídos ou renumerados;
-- falha no meio pode deixar uma mistura de versões;
-- não há versão ou hash do corpus registrado no banco;
-- validar apenas 73 livros não prova que todos os versículos correspondem ao manifesto;
-- não existe atualmente um comando funcional e versionado para carregar o catálogo.
+- publication still needs operational validation of counts and hashes in the deploy environment;
+- the seed traverses the whole corpus, but execution and rollback must be covered by the integration pipeline;
+- licensing and provenance remain pending.
 
-Evidências:
+Evidence:
 
 - `Obsidian Vault/Plans/Archive/02 - Catálogo Bíblico.md:59-65`
 - `Obsidian Vault/Plans/Archive/02 - Catálogo Bíblico.md:92-93`
 - `Obsidian Vault/Plans/Archive/02 - Catálogo Bíblico.md:462-474`
 - `api/internal/adapters/postgres/migrations/000001_create-catalog.up.sql:1-18`
 
-**Recomendação:** carregar dados em staging, validar contagens e hashes e publicar a versão atomicamente. Registrar versão e hash do manifesto no banco. Como alternativa, servir o catálogo imutável como artefato estático com cache/CDN e manter PostgreSQL apenas para estado pessoal e busca, se necessária.
+**State:** the main strategy is implemented. Automating publication validations in the pipeline and documenting licensing remain.
 
-### 8. O schema não protege invariantes suficientes
+### 8. The catalog schema protects the main invariants
 
-**Severidade:** média  
-**Categoria:** integridade de dados
+**Severity:** medium
+**Category:** data integrity
 
-Faltam restrições para números positivos, texto não vazio e coerência básica:
+The catalog schema already has constraints for positive numbers, non-empty text, valid testament, and references between books and verses:
 
 ```sql
 CHECK (chapter_count > 0)
@@ -284,166 +268,150 @@ CHECK (part > 0)
 CHECK (length(trim(text)) > 0)
 ```
 
-Outros pontos:
+Points that still deserve a future decision:
 
-- `CREATE TABLE IF NOT EXISTS` pode esconder um schema incompatível em migrations versionadas;
-- o índice `(book_id, chapter)` é provavelmente redundante com a chave primária;
-- a coluna `"order"` exige quoting permanente e poderia ser `canonical_order`;
-- não há dimensão de tradução ou versão para múltiplos corpus futuros;
-- não existe restrição que relacione o maior capítulo com `chapter_count`.
+- there is no translation or version dimension for future multiple corpora;
+- there is no constraint relating the largest chapter to `chapter_count`.
 
-Evidência:
+Evidence:
 
 - `api/internal/adapters/postgres/migrations/000001_create-catalog.up.sql:1-18`
 
-**Recomendação:** endurecer o schema e realizar as validações que não cabem em constraints durante a publicação atômica do corpus.
+**State:** schema foundations hardened; publication validations remain in the seed.
 
-### 9. O serviço ainda não está preparado para operação horizontal
+### 9. The service is not yet ready for horizontal operation
 
-**Severidade:** alta antes de produção  
-**Categoria:** operação e escalabilidade
+**Severity:** high before production
+**Category:** operations and scalability
 
-Embora os handlers sejam stateless, faltam:
+Although the handlers are stateless and the server already has timeouts, boot `Ping`, and graceful shutdown, the following are still missing:
 
-- liveness e readiness separadas;
-- `Ping` do PostgreSQL com timeout no boot;
-- shutdown gracioso;
-- `ReadHeaderTimeout` e política explícita de timeouts;
+- separate liveness and readiness;
 - request ID;
-- recuperação e observação de panic;
-- logs estruturados por requisição;
-- métricas de latência, status e saturação do pool;
-- tracing ou correlação entre API e worker;
-- métricas de backlog, retries e idade do evento mais antigo;
-- SLOs, alertas e dashboards;
-- processo reproduzível de migration e seed.
+- panic recovery and observation;
+- structured logs per request;
+- metrics for latency, status, and pool saturation;
+- tracing or correlation between API and worker;
+- metrics for backlog, retries, and age of the oldest event;
+- SLOs, alerts, and dashboards;
+- real readiness tied to the database;
+- reproducible migration and seed process in deploy.
 
-O health check atual sempre devolve `ok`, mesmo sem banco disponível:
+The current health check is simple liveness and does not represent database readiness:
 
 - `api/internal/health/check.go:13-15`
 
-**Recomendação:** implementar `/livez` e `/readyz`, lifecycle completo do servidor e instrumentação mínima antes de múltiplas réplicas ou deploy de produção.
+**Recommendation:** separate `/livez` and `/readyz`, connect readiness to the database, and add minimal instrumentation before multiple replicas or production deploy.
 
-### 10. Serviços externos estão sendo antecipados
+### 10. External services are being anticipated
 
-**Severidade:** média  
-**Categoria:** complexidade prematura
+**Severity:** medium
+**Category:** premature complexity
 
-A visão geral já reserva adapters para Redis, S3, FCM e Discord.
+The overview already reserves adapters for Redis, S3, FCM, and Discord.
 
-Avaliação por tecnologia:
+Evaluation by technology:
 
-| Tecnologia | Avaliação |
+| Technology | Assessment |
 | :-- | :-- |
-| PostgreSQL | Necessário e adequado |
-| `pgx` | Adequado e idiomático |
-| `chi` | Adequado, simples e de baixo acoplamento |
-| SQLite no mobile | Necessário para offline-first |
-| S3 | Justificável para imagens compartilhadas |
-| FCM | Justificável caso existam notificações remotas |
-| Redis | Adiar até existir necessidade medida de cache, rate limit distribuído ou locks |
-| Discord | Sem requisito de produto documentado |
-| Worker separado | Criar quando existirem jobs assíncronos concretos |
+| PostgreSQL | Necessary and adequate |
+| `pgx` | Adequate and idiomatic |
+| `chi` | Adequate, simple, low coupling |
+| SQLite on mobile | Necessary for offline-first |
+| S3 | Justifiable for shared images |
+| FCM | Justifiable if remote notifications exist |
+| Redis | Defer until there is a measured need for cache, distributed rate limit, or locks |
+| Discord | No documented product requirement |
+| Separate worker | Create when concrete async jobs exist |
 
-Evidência:
+Evidence:
 
 - `Obsidian Vault/Docs/Architecture/Visão Geral.md:39-50`
 
-**Recomendação:** não provisionar nem abstrair dependências sem caso de uso implementado. PostgreSQL pode atender a primeira versão de jobs, leases e controles simples.
+**Recommendation:** do not provision or abstract dependencies without an implemented use case. PostgreSQL can serve the first version of jobs, leases, and simple controls.
 
-### 11. Autenticação ainda não constitui um protocolo implementável
+### 11. Authentication is in implementation
 
-**Severidade:** alta antes da implementação  
-**Categoria:** segurança
+**Severity:** high before implementation
+**Category:** security
 
-As decisões iniciais são adequadas: magic link de uso único, hash no banco, cookie `httpOnly`, sessão por dispositivo e redirects allowlisted.
+The initial decisions are adequate: single-use magic link, hash in the database, `httpOnly` cookie, per-device session, and allowlisted redirects.
 
-Ainda faltam decisões sobre:
+The `03 - Autenticação e Sessões` plan now defines single-use magic link, atomic consumption, expiration, revocable sessions, redirect allowlist, protection against enumeration, and encryption of personal data. The `000003_create-auth` migrations already define users, token hashes, sessions, and key versions.
 
-- entropia e algoritmo de hash;
-- consumo atômico do token;
-- expiração exata e tolerância de relógio;
-- proteção contra enumeração de e-mail;
-- rate limit por IP, e-mail e dispositivo;
-- comportamento diante de scanners automáticos de links;
-- cookies `Secure`, `SameSite`, `Path` e proteção CSRF;
-- rotação, expiração e revogação global de sessões;
-- Android App Links verificados;
-- armazenamento e rotação de chaves;
-- auditoria sem exposição de dados pessoais.
+What is still missing is implementing the use cases, handlers, middleware, email sending, rate limiting, and concurrency tests. Explicit association with a device and the Android client are left for a future stage.
 
-Evidência:
+Evidence:
 
 - `Obsidian Vault/Docs/Architecture/Autenticação e Sessões.md:18-29`
 
-**Recomendação:** escrever um threat model e um contrato detalhado de autenticação antes de iniciar handlers e migrations.
+**Recommendation:** implement the current plan, including threat model, HTTP contract, key management, and tests before releasing private routes.
 
-### 12. O corpus possui risco de licenciamento
+### 12. The corpus has a licensing risk
 
-**Severidade:** alta para publicação  
-**Categoria:** jurídico e distribuição
+**Severity:** high for publication
+**Category:** legal and distribution
 
-O repositório distribui o texto bíblico, mas não documenta claramente:
+The repository distributes the biblical text, but does not clearly document:
 
-- tradução utilizada;
-- fonte original;
-- titular dos direitos;
-- licença do conteúdo;
-- direito de redistribuição e transformação;
-- atribuição exigida;
-- processo para correções editoriais.
+- translation used;
+- original source;
+- rights holder;
+- content license;
+- right of redistribution and transformation;
+- required attribution;
+- process for editorial corrections.
 
-A licença MIT do código não concede automaticamente direitos sobre o corpus.
+The code's MIT license does not automatically grant rights over the corpus.
 
-**Recomendação:** separar licença de código e licença de dados, registrar proveniência e confirmar o direito de distribuição antes da publicação web ou em lojas.
+**Recommendation:** separate code license and data license, register provenance, and confirm the right of distribution before web publication or store release.
 
-## Outros problemas concretos da implementação
+## Other concrete implementation problems
 
-### Result sets não são fechados explicitamente
+### Result sets are closed explicitly
 
-`ListBooks` e `FindChapter` não executam `defer rows.Close()` após uma consulta bem-sucedida:
+`ListBooks` and `FindChapter` execute `defer rows.Close()` and check `rows.Err()` after iteration:
 
-- `api/internal/catalog/repository.go:21-37`
-- `api/internal/catalog/repository.go:46-67`
+- `api/internal/catalog/postgres/repository.go:47-69`
+- `api/internal/catalog/postgres/repository.go:71-108`
 
-O `pgx` fecha as linhas quando a iteração termina normalmente, mas um retorno antecipado por erro de `Scan` pode manter a conexão ocupada por mais tempo.
+**State:** resolved in the catalog repository.
 
-### Validação HTTP é incompleta
+### HTTP validation is incomplete
 
-Capítulos `0` e negativos chegam à persistência. Valores incompatíveis com `SMALLINT` podem resultar em erro interno em vez de erro de validação.
+Chapters `0`, negative, and non-numeric are rejected in the handler before persistence. Explicit limits for some public parameters are still missing.
 
-Também faltam:
+Also missing:
 
-- limite e formato de `bookId`;
-- contrato padronizado de erros;
-- versionamento da API;
-- OpenAPI ou contrato equivalente;
-- ETag e `Cache-Control` para conteúdo imutável;
-- limites de body e headers.
+- limit and format of `bookId`;
+- standardized error contract;
+- API versioning;
+- OpenAPI or equivalent contract;
+- ETag and `Cache-Control` for immutable content;
+- body and header limits.
 
-### Testes unitários escondem erros de integração
+### Unit tests hide integration errors
 
-Os testes com stubs verificam a delegação dos casos de uso e o mapeamento HTTP, mas não cobrem:
+The unit, HTTP, and integration tests cover part of the contract. Coverage still needs to grow for:
 
-- queries reais;
-- tipos e scans do PostgreSQL;
-- migrations `up` e `down`;
-- preenchimento de `BookName`;
-- ordenação real dos versículos;
-- fechamento de rows;
-- startup e shutdown;
+- real queries;
+- PostgreSQL types and scans;
+- `up` and `down` migrations of the new authentication tables;
+- `BookName` population;
+- real verse ordering;
+- row closing;
 - readiness;
-- composition root.
+- complete authentication and key rotation flows.
 
-### PostgreSQL local é publicado em todas as interfaces
+### Local PostgreSQL is published on all interfaces
 
-`infra/docker-compose.yml` publica `5432:5432` e usa credenciais triviais. Para desenvolvimento local, é mais seguro usar `127.0.0.1:5432:5432`. Ambientes compartilhados devem usar secrets externos e não publicar o banco diretamente.
+`infra/docker-compose.yml` publishes `5432:5432` and uses trivial credentials. For local development it is safer to use `127.0.0.1:5432:5432`. Shared environments must use external secrets and not publish the database directly.
 
-### Não existe CI para a API
+### API CI exists, but needs to expand operational coverage
 
-Os workflows atuais cobrem corpus e vault, mas não `api/**`. Hooks locais não substituem CI remoto.
+The `.github/workflows/api-ci.yml` workflow covers `api/**` with build, vet, tests, and race tests. Local hooks do not replace remote CI, and the pipeline can still gain a real PostgreSQL for migrations, seed, and integration.
 
-Um pipeline mínimo deveria executar:
+The current pipeline runs:
 
 ```text
 go build ./...
@@ -452,13 +420,13 @@ go test ./...
 go test -race ./...
 ```
 
-Uma etapa separada deve subir PostgreSQL e executar migrations, seed e testes de integração.
+A future step should bring up PostgreSQL and run migrations, seed, and integration tests.
 
-## Arquitetura recomendada
+## Recommended architecture
 
-### Direção
+### Direction
 
-Manter um monólito modular Go, organizado por capacidades de negócio, com adapters concretos e poucos níveis de indireção.
+Keep a modular Go monolith, organized by business capabilities, with concrete adapters and few levels of indirection.
 
 ```text
 api/
@@ -493,24 +461,24 @@ api/
     router.go
 ```
 
-Uma alternativa igualmente válida é colocar os adapters abaixo da funcionalidade, por exemplo `internal/catalog/postgres`. O ponto essencial é manter uma direção de dependência consistente e eliminar a abstração genérica de SQL.
+An equally valid alternative is placing adapters below the functionality, for example `internal/catalog/postgres`. The essential point is to keep a consistent dependency direction and eliminate the generic SQL abstraction.
 
-### Princípios propostos
+### Proposed principles
 
-- Interfaces são definidas por quem as consome.
-- Interfaces descrevem operações semânticas, não APIs genéricas de driver.
-- O adapter PostgreSQL usa `pgx` diretamente.
-- Funções simples não precisam virar structs com `Execute`.
-- Serviços são usados quando existe comportamento de negócio ou orquestração.
-- Transações pertencem ao limite da operação de negócio.
-- DTOs HTTP são separados quando o contrato público difere do modelo interno.
-- PostgreSQL é a primeira escolha; Redis só entra com necessidade comprovada.
-- Worker separado só existe quando houver jobs concretos e política de retry definida.
-- Não há microserviço sem necessidade independente de escala, segurança, disponibilidade ou ownership.
+- Interfaces are defined by whoever consumes them.
+- Interfaces describe semantic operations, not generic driver APIs.
+- The PostgreSQL adapter uses `pgx` directly.
+- Simple functions do not need to become structs with `Execute`.
+- Services are used when there is business behavior or orchestration.
+- Transactions belong to the business operation boundary.
+- HTTP DTOs are separated when the public contract differs from the internal model.
+- PostgreSQL is the first choice; Redis only enters with proven need.
+- A separate worker exists only when there are concrete jobs and a retry policy.
+- No microservice without an independent need for scale, security, availability, or ownership.
 
-## Estratégia de sincronização proposta
+## Proposed synchronization strategy
 
-Antes de codificar, definir uma especificação com:
+Before coding, define a specification with:
 
 ```text
 SyncOperation
@@ -525,128 +493,126 @@ SyncOperation
   protocol_version
 ```
 
-Garantias mínimas:
+Minimum guarantees:
 
-- unicidade de `(user_id, device_id, device_sequence)`;
-- `operation_id` globalmente único;
-- processamento e projeção na mesma transação;
-- resposta com operações aceitas, rejeitadas e cursor do servidor;
-- lotes limitados;
-- retries idempotentes;
-- nenhuma decisão baseada apenas no relógio do cliente;
-- projeções separadas para posição atual, maior avanço e capítulos concluídos;
-- política explícita de reset e correção;
-- retenção ou compactação do log;
-- métricas de lag, conflitos, retries e falhas.
+- uniqueness of `(user_id, device_id, device_sequence)`;
+- globally unique `operation_id`;
+- processing and projection in the same transaction;
+- response with accepted, rejected, and server cursor operations;
+- limited batches;
+- idempotent retries;
+- no decision based only on the client clock;
+- separate projections for current position, greatest advance, and completed chapters;
+- explicit reset and correction policy;
+- retention or compaction of the log;
+- metrics for lag, conflicts, retries, and failures.
 
-Essa abordagem preserva as vantagens dos eventos sem adotar event sourcing como arquitetura global.
+This approach preserves the advantages of events without adopting event sourcing as a global architecture.
 
-## Estratégia de escala proposta
+## Proposed scale strategy
 
-### Fase inicial
+### Initial phase
 
-- Uma API Go stateless.
-- Um PostgreSQL com pool, backups e métricas.
-- Catálogo com ETag e `Cache-Control`.
-- Corpus estático ou projeção publicada atomicamente.
-- Inbox idempotente para sincronização.
-- Jobs simples no PostgreSQL, se necessários.
-- Sem Redis até existir carga ou requisito que o justifique.
+- One stateless Go API.
+- One PostgreSQL with pool, backups, and metrics.
+- Catalog with ETag and `Cache-Control`.
+- Static corpus or atomically published projection.
+- Idempotent inbox for synchronization.
+- Simple jobs in PostgreSQL, if needed.
+- No Redis until there is load or a concrete distributed requirement.
 
-### Escala horizontal
+### Horizontal scale
 
-- Múltiplas réplicas da API atrás de load balancer.
-- Readiness vinculada à capacidade de atender tráfego.
-- Shutdown e drenagem de conexões.
-- Pool dimensionado por réplica e pelo limite total do PostgreSQL.
-- Operações idempotentes e transacionais.
-- Métricas e alertas antes de otimizações.
+- Multiple API replicas behind a load balancer.
+- Readiness tied to the capacity to serve traffic.
+- Shutdown and connection draining.
+- Pool sized per replica and by PostgreSQL's total limit.
+- Idempotent and transactional operations.
+- Metrics and alerts before optimizations.
 
-### Evolução orientada por evidências
+### Evidence-driven evolution
 
-- CDN para conteúdo público e imutável.
-- Redis para rate limit ou cache somente se PostgreSQL/CDN não atenderem.
-- Particionamento da tabela de eventos após volume e padrão de acesso conhecidos.
-- Fila externa quando jobs em PostgreSQL não atenderem throughput ou isolamento.
-- Serviços separados apenas por necessidade operacional ou organizacional comprovada.
+- CDN for public and immutable content.
+- Redis for rate limit or cache only if PostgreSQL/CDN do not suffice.
+- Partitioning of the events table after known volume and access pattern.
+- External queue when PostgreSQL jobs do not meet throughput or isolation.
+- Separate services only for proven operational or organizational need.
 
-## Decisões solicitadas ao Tech Lead
+## Decisions requested from the Tech Lead
 
-| ID | Decisão | Opção recomendada |
+| ID | Decision | Recommended option |
 | :-- | :-- | :-- |
-| D1 | Modelo arquitetural do backend | Monólito modular com ports pequenas, sem aplicação dogmática de Clean Architecture |
-| D2 | Abstração de persistência | Remover `sql.Executor`; assumir PostgreSQL e usar `pgx` no adapter |
-| D3 | Localização do repositório SQL | Adapter PostgreSQL fora do núcleo da funcionalidade, ou vertical slice assumido explicitamente |
-| D4 | Padrão de casos de uso | Não exigir struct + `Execute` para operações pass-through |
-| D5 | Autoridade do catálogo | Definir se será artefato estático ou projeção PostgreSQL versionada e atômica |
-| D6 | Modelo de progresso | Separar posição atual, maior avanço e conclusão; formalizar operações de sync |
-| D7 | Estratégia de eventos | Inbox idempotente + projeções, sem event sourcing global |
-| D8 | Redis e worker | Adiar até existir caso de uso e requisito operacional concreto |
-| D9 | Contrato da API | Adotar OpenAPI ou contrato formal equivalente antes de múltiplos clientes |
-| D10 | Qualidade mínima | CI obrigatório com build, vet, testes, race e integração PostgreSQL |
-| D11 | Operação | Readiness, shutdown, logs, métricas e processo de migration antes de produção |
-| D12 | Corpus | Resolver licença, proveniência, versionamento e publicação atômica |
+| D1 | Backend architectural model | Modular monolith with small ports, without dogmatic application of Clean Architecture |
+| D2 | Persistence abstraction | Remove `sql.Executor`; assume PostgreSQL and use `pgx` in the adapter |
+| D3 | SQL repository location | PostgreSQL adapter outside the functionality core, or vertical slice assumed explicitly |
+| D4 | Use-case pattern | Do not require struct + `Execute` for pass-through operations |
+| D5 | Catalog authority | Define whether it will be a static artifact or a versioned, atomic PostgreSQL projection |
+| D6 | Progress model | Separate current position, greatest advance, and completion; formalize sync operations |
+| D7 | Event strategy | Idempotent inbox + projections, without global event sourcing |
+| D8 | Redis and worker | Defer until there is a concrete use case and operational requirement |
+| D9 | API contract | Adopt OpenAPI or a formal equivalent contract before multiple clients |
+| D10 | Minimum quality | Mandatory CI with build, vet, tests, race, and PostgreSQL integration |
+| D11 | Operations | Readiness, shutdown, logs, metrics, and migration process before production |
+| D12 | Corpus | Resolve license, provenance, versioning, and atomic publication |
 
-## Plano recomendado
+## Recommended plan
 
-### Prioridade 0: restaurar uma baseline executável
+### Priority 0: keep the baseline executable
 
-1. Corrigir o composition root e restaurar `go test ./...`.
-2. Criar o pool PostgreSQL e executar `Ping` com timeout no boot.
-3. Injetar repositório e operações do catálogo.
-4. Implementar shutdown gracioso e fechamento do pool.
-5. Criar CI da API.
+1. Keep `go test ./...`, `go vet ./...`, and `go test -race ./...` green.
+2. Cover migrations and seed in a CI PostgreSQL.
+3. Keep composition root, timeouts, and graceful shutdown under test.
 
-### Prioridade 1: corrigir fundações do catálogo
+### Priority 1: complete authentication
 
-1. Decidir sobre a remoção de `sql.Executor`.
-2. Corrigir `BookName` e fechar `Rows` explicitamente.
-3. Endurecer schema e validação HTTP.
-4. Implementar testes de integração PostgreSQL.
-5. Implementar migration e seed reproduzíveis.
-6. Publicar o corpus de forma atômica e registrar sua versão.
+1. Implement the magic link and session use cases.
+2. Implement email sending, cookies, middleware, and allowlist.
+3. Integrate encryption, blind HMAC, key rotation, and LGPD lifecycle.
+4. Cover concurrency, expiration, revocation, and absence of secrets in logs.
+5. Run the auth migrations in PostgreSQL integration.
 
-### Prioridade 2: definir contratos críticos
+### Priority 2: implement synchronization
 
-1. Especificar a semântica completa de progresso.
-2. Especificar protocolo, idempotência e reconciliação de sync.
-3. Especificar autenticação, sessão e threat model.
-4. Formalizar contrato HTTP para web e mobile.
-5. Resolver licença e proveniência do corpus.
+1. Implement the complete progress semantics.
+2. Implement the sync protocol, idempotency, and reconciliation.
+3. Formalize the HTTP contract for web and mobile.
+4. Resolve corpus license and provenance.
 
-### Prioridade 3: preparar operação
+### Priority 3: prepare operations
 
-1. Separar liveness e readiness.
-2. Adicionar request ID, recuperação de panic e logs estruturados.
-3. Adicionar métricas de HTTP, PostgreSQL e sincronização.
-4. Definir SLOs e alertas mínimos.
-5. Testar migrations, rollback, concorrência e falhas parciais.
+1. Separate liveness and readiness.
+2. Add request ID, panic recovery, and structured logs.
+3. Add HTTP, PostgreSQL, and synchronization metrics.
+4. Define minimum SLOs and alerts.
+5. Test migrations, rollback, concurrency, and partial failures.
 
-### Prioridade 4: evoluir somente por necessidade
+### Priority 4: evolve only by need
 
-1. Implementar worker quando houver jobs reais.
-2. Introduzir S3 quando compartilhamento de imagens for implementado.
-3. Introduzir FCM se lembretes remotos forem uma decisão de produto.
-4. Introduzir Redis após medição de carga ou requisito distribuído concreto.
-5. Considerar particionamento ou fila externa somente com evidência operacional.
+1. Implement the worker when there are real jobs.
+2. Introduce S3 when image sharing is implemented.
+3. Introduce FCM if remote reminders are a product decision.
+4. Introduce Redis after load measurement or a concrete distributed requirement.
+5. Consider partitioning or an external queue only with operational evidence.
 
-## Verificações realizadas
+## Verifications performed
 
-| Verificação | Resultado |
+| Verification | Result |
 | :-- | :-- |
-| `api: go test ./...` | Falhou na compilação em `cmd/api/main.go:22` |
-| `bible/tools: go test ./...` | Passou |
-| `tools/vaultlint: go test ./...` | Passou |
+| `api: go test ./...` | Passed on September 7, 2026 |
+| `api: go vet ./...` | Passed on September 7, 2026 |
+| `api: go test -race ./...` | Passed on September 7, 2026; PostgreSQL integration was skipped without `DATABASE_URL` |
+| `bible/tools: go test ./...` | Passed in the previous assessment |
+| `tools/vaultlint: go test ./...` | Passed in the previous assessment |
 
-## Limitações da avaliação
+## Assessment limitations
 
-- A análise representa o working tree local em 5 de agosto de 2026, que continha mudanças modificadas e arquivos ainda não rastreados.
-- A falha de compilação pode representar trabalho em andamento, mas continua relevante pela ausência de CI da API.
-- Web, mobile, worker, autenticação e sincronização ainda não possuem implementação suficiente para revisão de código.
-- Não foram realizados testes de carga, segurança ofensiva ou recuperação de desastre.
-- A análise de licenciamento identifica ausência de documentação; não constitui parecer jurídico.
+- The analysis represents branch `feat/auth` on September 7, 2026; the authentication migrations are versioned in commit `6cd47f5`.
+- Web, mobile, worker, and synchronization do not yet have enough implementation for code review.
+- Authentication has a contract and migrations, but no complete executable flow.
+- No load testing, offensive security, or disaster recovery tests were performed.
+- The licensing analysis identifies missing documentation; it is not a legal opinion.
 
-## Referências principais
+## Main references
 
 - `Obsidian Vault/PRD.md`
 - `Obsidian Vault/Rules/01 - Princípios de Engenharia.md`
@@ -658,7 +624,7 @@ Essa abordagem preserva as vantagens dos eventos sem adotar event sourcing como 
 - `Obsidian Vault/Plans/Archive/02 - Catálogo Bíblico.md`
 - `api/cmd/api/main.go`
 - `api/internal/catalog/`
-- `api/internal/adapters/sql/`
+- `api/internal/ports/dbexec/`
 - `api/internal/adapters/postgres/`
 - `api/internal/transport/httpapi/`
 - `infra/docker-compose.yml`
