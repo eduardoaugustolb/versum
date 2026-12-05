@@ -19,6 +19,7 @@ import (
 	"github.com/eduardoaugustolb/versum/api/internal/id"
 	identitycrypto "github.com/eduardoaugustolb/versum/api/internal/identityaccess/adapters/cryptography"
 	identitypg "github.com/eduardoaugustolb/versum/api/internal/identityaccess/adapters/postgres"
+	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/commands"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/events"
 	outboxcrypto "github.com/eduardoaugustolb/versum/api/internal/outboxevent/adapters/cryptography"
 	"github.com/eduardoaugustolb/versum/api/internal/outboxevent/adapters/polling"
@@ -47,6 +48,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
 	apiKey := strings.TrimSpace(os.Getenv("RESEND_API_KEY"))
 	from := strings.TrimSpace(os.Getenv("EMAIL_FROM"))
 	accessURL := strings.TrimSpace(os.Getenv("MAGIC_LINK_ACCESS_URL"))
@@ -107,6 +109,8 @@ func run(ctx context.Context) error {
 			return err
 		}
 		handlers[domain.EventType(events.EmailChangeRequested)] = emailChangeHandler
+	} else {
+		return errors.New("EMAIL_CHANGE_CONFIRM_URL is required")
 	}
 	deliveryRepository := outboxpg.NewEventDeliveryRepository(outboxpg.NewDAO(db), payloadProtector, id.UUIDGenerator{})
 	processor, err := application.NewEventProcessor(deliveryRepository, defaultClock,
@@ -121,8 +125,58 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
+	identityUoW := identitypg.NewUnitOfWork(db, emailProtector, payloadProtector, id.UUIDGenerator{})
+
+	outboxMaintenance := outboxpg.NewMaintenanceRepository(db, payloadProtector)
+
+	identityCleanup, err := commands.NewPurgeIdentityRetention(identityUoW, defaultClock, commands.DefaultRetentionPolicy)
+	if err != nil {
+		return err
+	}
+
+	outboxCleanup, err := application.NewPurgeAndScrubOutbox(outboxMaintenance, defaultClock, application.DefaultOutboxRetentionPolicy)
+	if err != nil {
+		return err
+	}
+
+	retentionCtx, stopRetention := context.WithCancel(ctx)
+	retentionDone := make(chan struct{})
+
+	go func() {
+		defer close(retentionDone)
+		runRetentionLoop(retentionCtx, time.Hour, func(ctx context.Context) {
+			if _, err := identityCleanup.Execute(ctx); err != nil {
+				slog.ErrorContext(ctx, "identity retention failed")
+			}
+
+			if _, err := outboxCleanup.Execute(ctx); err != nil {
+				slog.ErrorContext(ctx, "outbox retention failed")
+			}
+		})
+	}()
+
+	defer func() {
+		stopRetention()
+		<-retentionDone
+	}()
+
 	slog.Info("outbox worker started")
 	err = polling.Run(ctx, processor, time.Second)
 	slog.Info("outbox worker stopped")
 	return err
+}
+
+func runRetentionLoop(ctx context.Context, interval time.Duration, cleanup func(context.Context)) {
+	cleanup(ctx)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			cleanup(ctx)
+		}
+	}
 }

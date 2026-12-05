@@ -3,6 +3,7 @@ package identityaccess_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -25,9 +26,11 @@ import (
 	identitycache "github.com/eduardoaugustolb/versum/api/internal/identityaccess/adapters/cache"
 	identitycrypto "github.com/eduardoaugustolb/versum/api/internal/identityaccess/adapters/cryptography"
 	identitypg "github.com/eduardoaugustolb/versum/api/internal/identityaccess/adapters/postgres"
+	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/commands"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/events"
 	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/application/policy"
+	"github.com/eduardoaugustolb/versum/api/internal/identityaccess/domain"
 	outboxcrypto "github.com/eduardoaugustolb/versum/api/internal/outboxevent/adapters/cryptography"
 	outboxpg "github.com/eduardoaugustolb/versum/api/internal/outboxevent/adapters/postgres"
 	outboxapp "github.com/eduardoaugustolb/versum/api/internal/outboxevent/application"
@@ -60,7 +63,23 @@ func TestFullHTTPPostgresWorkerResendSessionAndRightsJourney(t *testing.T) {
 	ctx := t.Context()
 	pool := testdb.New(t)
 	db := postgres.NewPgxExecutor(pool)
-	createTestTermsVersion(ctx, t, db, "terms-v1", "v1", true)
+	repo := identitypg.NewTermsVersionRepository(identitypg.NewDAO(db))
+	terms, err := domain.NewTermsVersion("terms-v1", "v1", "Terms v1", "Terms text for the integration test.", time.Now(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := commands.PublishTermsVersion(ctx, repo, terms); err != nil {
+			t.Fatalf("publishing terms: %v", err)
+		}
+	}
+	changed, err := domain.NewTermsVersion(terms.ID(), terms.Version(), terms.Title(), "Updated text.", time.Now(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := commands.PublishTermsVersion(ctx, repo, changed); !errors.Is(err, application.ErrTermsVersionAlreadyExists) {
+		t.Fatalf("publishing changed content with the same ID: %v", err)
+	}
 
 	redisServer := miniredis.RunT(t)
 	redisClient := redisclient.NewClient(&redisclient.Options{Addr: redisServer.Addr()})
@@ -219,7 +238,7 @@ func TestFullHTTPPostgresWorkerResendSessionAndRightsJourney(t *testing.T) {
 		t.Fatalf("GET /auth/sessions: %d %s", recList.Code, recList.Body.String())
 	}
 	recExport := doJSON(http.MethodGet, "/me/export", "", cookieA1)
-	if recExport.Code != http.StatusOK || !bytes.Contains(recExport.Body.Bytes(), []byte("Texto integral v1")) {
+	if recExport.Code != http.StatusOK || !bytes.Contains(recExport.Body.Bytes(), []byte(terms.Content())) {
 		t.Fatalf("GET /me/export missing recoverable terms: %d %s", recExport.Code, recExport.Body.String())
 	}
 

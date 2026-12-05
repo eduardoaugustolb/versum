@@ -4,7 +4,7 @@ Updated on 2026-12-02 on branch `feat/auth`.
 
 ## Implemented in the Go API
 
-- **Access contract and provisional activation (migration `000004_access-contract`):**
+- **Access contract and provisional activation (migration `000002_create-auth`):**
   - `POST /auth/magic-link` requires an email and an active `terms_version_id` from `terms_versions` (recoverable full text + SHA-256) and returns uniform responses across new, provisional, and confirmed accounts.
   - New accounts are persisted as provisional (`users.confirmed_at IS NULL`) and activated atomically in `ConsumeMagicLink`, which also records contractual acceptance in `user_terms_acceptances` (separate from privacy-notice awareness and optional consents).
   - Issuing a new magic link locks the user row and invalidates previous pending `login_tokens` (`invalidated_at`); the outbox worker skips invalidated tokens.
@@ -17,7 +17,7 @@ Updated on 2026-12-02 on branch `feat/auth`.
   - Strict JSON decoding (`16 KiB` `http.MaxBytesReader`, `mime.ParseMediaType` supporting UTF-8 charset, `DisallowUnknownFields`, concatenated JSON rejection).
   - Email rate limiting uses versioned HMAC-SHA256 (`RATE_LIMIT_HMAC_KEY*`) with quota preservation across key rotations; `ClientIPResolver` honors `X-Forwarded-For` only from configured `TRUSTED_PROXIES`.
   - HTTP handlers and `ResendSender` sanitize errors before returning or logging; synthetic-secret tests verify no email, token, cookie, or auth URL is emitted in logs or error bodies.
-- **Retention, purge, key re-encryption, and data-subject rights (migration `000005_email-change-tokens`):**
+- **Retention, purge, key re-encryption, and data-subject rights (migration `000004_email-change-tokens`):**
   - Batched, idempotent, resumable retention/scrub commands: `PurgeAbandonedUnconfirmedUsers`, `PurgeIdentityRetention`, and `PurgeAndScrubOutbox`.
   - Batched, idempotent key rotation re-encryption commands: `ReencryptUserEmails` and `ReencryptOutboxPayloads`, verified in PostgreSQL tests through old-key removal.
   - Data-subject endpoints: `GET /me`, `GET /me/export` (account, minimal session metadata, and recoverable accepted terms text; zero hashes/secrets/keys), `POST /me/email-change` + `POST /auth/email-change/confirm` (atomic email update, pending-link invalidation, and full session revocation), and `DELETE /me`.
@@ -27,6 +27,16 @@ Updated on 2026-12-02 on branch `feat/auth`.
 - **Web confirmation frontend:** The API exposes `POST /auth/magic-link/consume` and `POST /auth/email-change/confirm`, but the web confirmation page at `MAGIC_LINK_ACCESS_URL` / `EMAIL_CHANGE_CONFIRM_URL` (which requires explicit user action to defeat email scanners and strips the token from URL/history) is outside this repository.
 - **Live Resend / Gmail delivery:** Sending is verified against a local `httptest` server using the official Resend Go SDK. Real domain verification, sender credentials, and delivery to real mailboxes remain deployment/operational validation steps.
 - **Android credential contract:** Web cookie flow is implemented; the native mobile bearer/storage contract belongs to the separate `mobile/` plan.
-- **Production operations & scheduled execution:** The API provides the retention purge and key re-encryption use cases, while periodic cron/worker scheduling, production Redis persistence/ACL hardening, and backup-restore deletion-reapplication procedures remain operational deployment tasks.
-- **Legal, governance, and publication:** Controller identity/contact, DPO designation, terms/privacy-policy publication, initial active `terms_versions` seeding, and external legal review remain non-code launch prerequisites (no draft legal text is seeded by migrations).
+- **Production operations & scheduled execution:** The API provides the retention purge and key re-encryption use cases, and the worker runs retention at startup and hourly. Operational key re-encryption, production Redis persistence/ACL hardening, and backup-restore deletion-reapplication remain deployment tasks.
+- **Legal, governance, and publication:** Controller identity/contact, DPO designation, terms/privacy-policy publication, and external legal review remain non-code launch prerequisites (no draft legal text is seeded by migrations).
 - **Consent module intentionally inactive:** No consent-dependent features (synchronized reading progress, push reminders, or analytics) are enabled on this branch, so the optional LGPD consent ledger and routes are intentionally absent until such modules are built.
+
+## Publishing the first terms version
+
+After applying the migrations, run the terms seed from `api/` with `DATABASE_URL` set and the approved UTF-8 text available as a file.
+
+```bash
+go run ./cmd/seed/terms -id terms-v1 -version v1 -title "Versum Terms of Use" -file /path/to/approved-terms.md
+```
+
+The seed prints the active ID. Configure the client to display the same document and send that ID as `terms_version_id` when requesting a magic link. You can rerun the seed with the same ID, label, title, and file. Changed terms require a new ID and version. The seed leaves previously published versions in their existing state.
